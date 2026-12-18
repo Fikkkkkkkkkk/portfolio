@@ -1,2 +1,4 @@
 .edge-preview-mobile/
 feature-improvement.md
+node_modules/
+dist/
