@@ -35,7 +35,7 @@ export function setupTour(root: HTMLElement, touch: () => boolean) {
     {
       target: 'help',
       title: 'If you get lost',
-      body: 'This panel lists the controls and has day/night, weather, sound and clock buttons. You can replay this tour from here too. Enjoy!',
+      body: 'This panel lists the controls and has the day/night and weather buttons, and the speaker button opens the sound settings (all sound starts off). You can replay this tour from here too. Enjoy!',
     },
   ];
 

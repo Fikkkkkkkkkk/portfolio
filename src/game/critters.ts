@@ -1,4 +1,4 @@
-// Ambient wildlife: chickens and birds in the yard, mice and hanging spiders in the basement,
+// Ambient wildlife: chickens and birds in the yard (and birds perched in the trees), mice and hanging spiders in the basement,
 // geckos crawling on the walls. Purely decorative; they shy away from the player.
 import * as Phaser from 'phaser';
 import type { CallKind } from './audio';
@@ -26,6 +26,9 @@ interface Critter {
   len?: number; // spider thread length
   phase: number;
   callT?: number;
+  /** Perched birds sit still (no gravity) on a crown or branch; owner is what they sit on. */
+  perched?: boolean;
+  owner?: unknown;
 }
 
 const GRAV = 1300;
@@ -76,6 +79,30 @@ export class Critters {
     return c;
   }
 
+  /** A bird sitting at (x, y) on something (a tree): it stays put, and comes back here after flying off. */
+  perch(x: number, y: number, owner: unknown) {
+    const c = this.add('bird', x, y, x, x);
+    c.perched = true;
+    c.owner = owner;
+    c.callT = rnd(5, 40);
+    return c;
+  }
+
+  /** Whatever these birds sat on is gone (a chopped tree): they fly off and live on the ground below instead. */
+  unperch(owner: unknown) {
+    for (const c of this.list) {
+      if (!c.perched || c.owner !== owner) continue;
+      c.perched = false;
+      c.home = [c.home[0], this.groundBelow(c.home[0], c.home[1])];
+      c.min = c.home[0] - 3 * TILE;
+      c.max = c.home[0] + 3 * TILE;
+      c.state = 'fly';
+      c.vx = (Math.random() < 0.5 ? -1 : 1) * 170;
+      c.vy = -90;
+      c.timer = 4;
+    }
+  }
+
   private addSpider(tx: number, ty: number, len: number) {
     const c = this.add('spider', tx * TILE, ty * TILE, 0, 0);
     c.sprite.setOrigin(0.5, 0.2);
@@ -124,7 +151,8 @@ export class Critters {
     // now and then: a cluck, a chirp (birds and chickens keep quiet at night) or a squeak
     c.callT = (c.callT ?? rnd(2, 10)) - dt;
     if (c.callT <= 0) {
-      c.callT = c.kind === 'mouse' ? rnd(10, 22) : rnd(5, 14);
+      // perched birds chirp less often, so a treeful of them isn't a racket
+      c.callT = c.kind === 'mouse' ? rnd(10, 22) : c.perched ? rnd(18, 45) : rnd(5, 14);
       if (c.kind === 'mouse' || !this.night) this.calls.push({ kind: c.kind as CallKind, x: c.x, y: c.y });
     }
     const speed = { chicken: 30, bird: 40, mouse: 70 }[c.kind as 'chicken' | 'bird' | 'mouse'];
@@ -155,10 +183,21 @@ export class Critters {
     }
     // startled?
     if (c.kind === 'bird' && dist < 4.5) {
+      if (c.perched) c.sprite.setDepth(4.2); // in front of the leaves while flying
       c.state = 'fly';
       c.vx = (c.x < px ? -1 : 1) * 170;
       c.vy = -90;
       c.timer = 4;
+      return;
+    }
+    if (c.perched) {
+      // sit still on the branch; now and then look the other way
+      if (c.timer <= 0) {
+        if (Math.random() < 0.5) c.dir = c.dir === 1 ? -1 : 1;
+        c.timer = rnd(1.5, 5);
+      }
+      [c.x, c.y] = c.home;
+      c.sprite.setDepth(3.52).setFrame(0).setPosition(Math.round(c.x), Math.round(c.y)).setFlipX(c.dir < 0);
       return;
     }
     if ((c.kind === 'mouse' && dist < 3.5) || (c.kind === 'chicken' && dist < 2)) {

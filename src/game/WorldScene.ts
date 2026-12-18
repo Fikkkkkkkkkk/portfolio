@@ -1,12 +1,13 @@
 import * as Phaser from 'phaser';
-import { bus, type ToolId } from '../bus';
+import { bus, isTyping, type ToolId } from '../bus';
 import { projects, type StationId } from '../data/portfolio';
 import { type ArtSheet, PH, PLAYER_FRAMES, PW, SHOULDER_Y, SIT, WALL_COLS, buildPlayerSheets, tileIndex, type Style } from './art/index';
+import { HILL_FILL } from './art/sky';
 import { type Hearing, sound } from './audio';
 import { Critters } from './critters';
 import {
   BX0, BX1, CEIL, DN0, F0, F1, FB, HX0, HX1, LIGHT_AREAS, S, STATIONS, T, TILE, TILES, TOOLS, UP0, W, World, floorY, isStairType,
-  type Door, type FloorId, type Furniture, type Interact, type LightArea, type ToggleId, type Tree,
+  type Door, type FireId, type FloorId, type Furniture, type Interact, type LightArea, type ToggleId, type Tree,
 } from './world';
 
 // ---------------------------------------------------------------- tuning (pixels at 64px tiles)
@@ -21,6 +22,10 @@ const COYOTE = 0.1;
 const BUFFER = 0.12;
 const REACH = 5.5 * TILE;
 const USE_REACH = 4.5 * TILE;
+/** Weather ids: 0 clear, 1 rain, 2 storm, 3 snow, 4 windy; the station cycles them in this order. */
+const WEATHER_ORDER = [0, 4, 1, 2, 3];
+/** How windy each weather is (0..1). */
+const WIND = [0.1, 0.3, 0.85, 0.35, 1];
 const LW = 150;
 const LH = 96;
 
@@ -82,7 +87,11 @@ export class WorldScene extends Phaser.Scene {
   private swinging = false;
 
   // input
-  private keys!: Record<'left' | 'right' | 'up' | 'down' | 'a' | 'd' | 'w' | 's' | 'space' | 'q', Phaser.Input.Keyboard.Key>;
+  private keys!: Record<'left' | 'right' | 'up' | 'down' | 'a' | 'd' | 'w' | 's' | 'space' | 'q' | 'e', Phaser.Input.Keyboard.Key>;
+  /** The usable item next to the player: outlined, with a hint; E / the action button uses it. */
+  private nearby: FurnitureObj | null = null;
+  private outline: Phaser.GameObjects.Sprite[] = [];
+  private nearSent = '';
   private touch = { left: false, right: false, down: false, jump: false, jumpHeld: false };
   private mouseDown = false;
   private mining: { x: number; y: number; t: number } | null = null;
@@ -109,7 +118,8 @@ export class WorldScene extends Phaser.Scene {
   private lastStep = 0;
   private blanket!: Phaser.GameObjects.Image;
   private smokeT = 0;
-  private snowT = 0; // 0 = bare, 1 = fully snowed over
+  private snowT = 0;
+  private windT = 0; // 0 = bare, 1 = fully snowed over
   private snowGfx!: Phaser.GameObjects.Graphics;
   private snowRedraw = 0;
   private fenceToastAt = 0;
@@ -129,6 +139,9 @@ export class WorldScene extends Phaser.Scene {
   private moon!: Phaser.GameObjects.Image;
   private sun!: Phaser.GameObjects.Image;
   private hills: Phaser.GameObjects.TileSprite[] = [];
+  // solid colour under each hill layer: the hill image is drawn once (not repeated downwards),
+  // so where the ground dips low you see more hillside instead of the image's bottom edge
+  private hillFill: Phaser.GameObjects.Rectangle[] = [];
   private clouds: { img: Phaser.GameObjects.Image; speed: number; fx: number; y: number; x: number }[] = [];
 
   // camera
@@ -141,6 +154,8 @@ export class WorldScene extends Phaser.Scene {
   private lightImg!: Phaser.GameObjects.Image;
   private lightData!: ImageData;
   private lightTimer = 0;
+  /** Fireplace and campfire: lit by default; k is how far the flames have caught (0 -> 1 over IGNITE seconds). */
+  private fires: Record<FireId, { on: boolean; k: number }> = { fireplace: { on: true, k: 1 }, campfire: { on: true, k: 1 } };
   private skyTop: number[] = [];
   private L = new Float32Array(LW * LH);
   private decay = new Float32Array(LW * LH);
@@ -165,6 +180,7 @@ export class WorldScene extends Phaser.Scene {
     this.buildTilemaps();
     this.buildObjects();
     this.critters = new Critters(this, this.world);
+    this.perchBirds();
     this.snowGfx = this.add.graphics().setDepth(3.05);
     this.blanket = this.add.image(0, 0, 'blanket').setOrigin(0, 1).setDepth(5.1).setVisible(false);
     this.buildPlayer();
@@ -202,7 +218,10 @@ export class WorldScene extends Phaser.Scene {
       const img = this.add.image(0, 0, i % 2 ? 'cloud1' : 'cloud0').setDepth(-17).setAlpha(0.85).setScale(0.8 + (i % 3) * 0.2);
       this.clouds.push({ img, speed: 6 + i * 3, fx: 0.08 + i * 0.02, y: 40 + (i % 3) * 45, x: i * 350 });
     }
-    for (let i = 0; i < 3; i++) this.hills.push(this.add.tileSprite(0, 0, 512, 240, `hills${i}`).setOrigin(0, 0).setDepth(-16 + i));
+    for (let i = 0; i < 3; i++) {
+      this.hills.push(this.add.tileSprite(0, 0, 512, 240, `hills${i}`).setOrigin(0, 0).setDepth(-16 + i));
+      this.hillFill.push(this.add.rectangle(0, 0, 4, 4, HILL_FILL[i]).setOrigin(0, 0).setDepth(-16 + i));
+    }
   }
 
   private buildTilemaps() {
@@ -295,11 +314,86 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private spawnCanopy(t: Tree) {
-    const img = this.add
-      .image(t.x * TILE + TILE / 2, (t.base - t.height) * TILE + 40, `canopy${t.variant}`)
-      .setOrigin(0.5, 1)
-      .setDepth(3.5);
+    const x = t.x * TILE + TILE / 2, y = (t.base - t.height) * TILE + 56;
+    const key = `canopy${t.variant}_${t.size}`;
+    // smaller crowns sit a hair in front, so overlapping trees layer naturally
+    const img = this.add.image(x, y, key).setOrigin(0.5, 1).setDepth(3.5 - t.size * 0.002);
+    // snow settles on the leaves while it snows (alpha follows snowT)
+    const snow = this.add.image(x, y, this.canopySnowKey(key)).setOrigin(0.5, 1).setDepth(img.depth + 0.0005).setAlpha(this.snowT);
+    img.setData('snow', snow);
+    img.setData('branches', this.spawnBranches(t));
     this.treeCanopies.set(t, img);
+  }
+
+  /**
+   * Birds sitting in the trees near the plot: one on top of each crown and one on each branch's leaf tuft,
+   * then doubled up on the biggest crowns until there are PERCHED of them (with the 3 yard birds, 25+ in all).
+   */
+  private perchBirds() {
+    const PERCHED = 22;
+    const spots: [number, number, Tree][] = [];
+    const near = [...this.treeCanopies].filter(([t]) => t.x > BX0 - 22 && t.x < BX1 + 22);
+    for (const [t, can] of near) {
+      spots.push([can.x, can.y - can.displayHeight + 4, t]);
+      for (const b of can.getData('branches') as Phaser.GameObjects.Image[]) spots.push([b.x + (b.flipX ? -28 : 28), b.y - 28, t]);
+    }
+    // more on the crowns' shoulders, biggest crowns first, while short of PERCHED
+    const big = near.sort((a, b) => b[0].size - a[0].size);
+    for (let i = 0; spots.length < PERCHED && big.length; i++) {
+      const [t, can] = big[i % big.length];
+      const side = i % 2 ? 1 : -1, w = can.displayWidth;
+      spots.push([can.x + side * w * 0.28, can.y - can.displayHeight + w * 0.14, t]);
+    }
+    for (const [x, y, t] of spots.slice(0, Math.max(PERCHED, spots.length))) this.critters.perch(x, y, t);
+  }
+
+  /** 0-2 short leafy branches along a broadleaf tree's trunk, the same for a tree every time (seeded by its x). */
+  private spawnBranches(t: Tree) {
+    const out: Phaser.GameObjects.Image[] = [];
+    if (t.height < 5) return out;
+    let seed = (t.x * 2654435761) >>> 0;
+    const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32);
+    const n = Math.floor(rnd() * 3);
+    let side = rnd() < 0.5 ? -1 : 1;
+    const used = new Set<number>();
+    for (let i = 0; i < n; i++) {
+      // between the second block above the ground and two blocks under the crown
+      const row = t.base - 2 - Math.floor(rnd() * (t.height - 4));
+      if (used.has(row) || used.has(row - 1) || used.has(row + 1)) continue;
+      used.add(row);
+      const x = side > 0 ? (t.x + 1) * TILE - 10 : t.x * TILE + 10;
+      out.push(this.add.image(x, (row + 1) * TILE - 6, 'treebranch').setOrigin(0, 1).setFlipX(side < 0).setDepth(3.45));
+      if (side < 0) out[out.length - 1].setOrigin(1, 1);
+      side = -side; // alternate sides, as on a real trunk
+    }
+    return out;
+  }
+
+  /** A white cap over every leaf pixel that has open sky directly above it, made once per canopy shape. */
+  private canopySnowKey(canopy: string) {
+    const key = `${canopy}snow`;
+    if (this.textures.exists(key)) return key;
+    const src = this.textures.get(canopy).getSourceImage() as HTMLCanvasElement;
+    const w = src.width, h = src.height;
+    const data = src.getContext('2d')!.getImageData(0, 0, w, h).data;
+    const out = document.createElement('canvas');
+    out.width = w;
+    out.height = h;
+    const g = out.getContext('2d')!;
+    const solid = (px: number, py: number) => py >= 0 && data[(py * w + px) * 4 + 3] > 0;
+    // art pixels are 2x2: walk them, and cap the top 2 art pixels of each exposed run (3 near the middle)
+    for (let px = 0; px < w; px += 2) {
+      for (let py = 0; py < h; py += 2) {
+        if (!solid(px, py) || solid(px, py - 2)) continue;
+        const depth = Math.abs(px - w / 2) < w * 0.22 ? 3 : 2;
+        for (let k = 0; k < depth && solid(px, py + k * 2); k++) {
+          g.fillStyle = k === depth - 1 ? '#c9d9ee' : '#f4f8ff';
+          g.fillRect(px, py + k * 2, 2, 2);
+        }
+      }
+    }
+    this.textures.addCanvas(key, out);
+    return key;
   }
 
   private addTorch(x: number, y: number) {
@@ -348,14 +442,15 @@ export class WorldScene extends Phaser.Scene {
     const kb = this.input.keyboard!;
     const K = Phaser.Input.Keyboard.KeyCodes;
     this.keys = kb.addKeys({
-      left: K.LEFT, right: K.RIGHT, up: K.UP, down: K.DOWN, a: K.A, d: K.D, w: K.W, s: K.S, space: K.SPACE, q: K.Q,
+      left: K.LEFT, right: K.RIGHT, up: K.UP, down: K.DOWN, a: K.A, d: K.D, w: K.W, s: K.S, space: K.SPACE, q: K.Q, e: K.E,
     }) as typeof this.keys;
     // Phaser cancels the browser default for these keys page-wide, which would stop W/A/S/D, Space and the
     // arrows from typing in the mailbox form: hand the keyboard back while a text field has focus
-    const typing = () => !!(document.activeElement as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable]');
+    const typing = () => isTyping();
     document.addEventListener('focusin', () => (kb.manager.preventDefault = !typing()));
     document.addEventListener('focusout', () => (kb.manager.preventDefault = true));
     this.keys.q.on('down', () => !typing() && this.equip(null));
+    this.keys.e.on('down', () => !typing() && this.useNearby());
     this.input.mouse?.disableContextMenu();
 
     this.input.on('pointerdown', (p: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]) => {
@@ -396,10 +491,14 @@ export class WorldScene extends Phaser.Scene {
   private labelFor(i: Interact) {
     if (i.kind === 'sleep') return this.day ? 'Bed — sleep until night' : 'Bed — sleep until morning';
     if (i.kind === 'switch') return `${LIGHT_AREAS[i.area]} lights — turn ${this.roomLights[i.area] ? 'off' : 'on'}`;
+    if (i.kind === 'fire') {
+      const name = i.fire === 'fireplace' ? 'Fireplace' : 'Campfire';
+      return this.fires[i.fire].on ? `${name} — put it out` : `${name} — light it`;
+    }
     if (i.kind === 'chest') return projects.find((p) => p.id === i.projectId)?.title ?? 'Project';
     if (i.kind === 'toggle') {
       if (i.toggle === 'daynight') return this.day ? 'Bed — sleep until night' : 'Bed — sleep until morning';
-      if (i.toggle === 'sound') return sound.on ? 'Jukebox — sound off' : 'Jukebox — sound on';
+      if (i.toggle === 'music') return sound.on && sound.prefs.music ? 'Jukebox — stop the music' : 'Jukebox — play music';
       if (i.toggle === 'clock') return sound.clockOn ? 'Grandfather clock — stop the ticking' : 'Grandfather clock — hear it tick';
       return 'Weather station — change the weather';
     }
@@ -409,6 +508,7 @@ export class WorldScene extends Phaser.Scene {
   private setupBus() {
     bus.on('nav', ({ station }) => this.goToStation(station));
     bus.on('stow', () => this.equip(null));
+    bus.on('use', () => this.useNearby());
     bus.on('toggle', ({ toggle }) => this.toggle(toggle));
     bus.on('style', ({ style }) => this.applyStyle(style));
     bus.on('touch', ({ key, down }) => {
@@ -446,25 +546,31 @@ export class WorldScene extends Phaser.Scene {
   // ================================================================= environment
   toggle(t: ToggleId) {
     if (t === 'daynight') this.day = !this.day;
-    else if (t === 'weather') this.weather = (this.weather + 1) % 4;
-    else if (t === 'clock') {
-      sound.setClockOn(!sound.clockOn);
+    else if (t === 'weather') this.weather = WEATHER_ORDER[(WEATHER_ORDER.indexOf(this.weather) + 1) % WEATHER_ORDER.length];
+    else if (t === 'clock') sound.setClockOn(!sound.clockOn);
+    else if (t === 'music') {
+      // the jukebox plays music: if all sound is off, switching it on starts the music
+      if (!sound.on) {
+        sound.setPref('music', true);
+        sound.setOn(true);
+      } else sound.setPref('music', !sound.prefs.music);
     } else sound.setOn(!sound.on);
     sound.sfx('click');
     this.syncEnvObjects();
-    const names = ['Clear skies', 'Rain', 'Thunderstorm', 'Snow'];
+    const names = ['Clear skies', 'Rain', 'Thunderstorm', 'Snow', 'Windy'];
     bus.emit('toast', {
       text:
         t === 'daynight' ? (this.day ? 'Good morning!' : 'Good night!')
         : t === 'weather' ? names[this.weather]
-        : t === 'clock' ? (sound.clockOn ? 'Clock ticking on — walk closer to hear it' : 'Clock ticking off')
+        : t === 'clock' ? (!sound.clockOn ? 'Clock ticking off' : sound.on ? 'Clock ticking on — walk closer to hear it' : 'Clock ticking on — turn Sound on (speaker button) to hear it')
+        : t === 'music' ? (sound.on && sound.prefs.music ? 'Jukebox — music on' : 'Jukebox — music off')
         : sound.on ? 'Sound on' : 'Sound off',
     });
     this.emitEnv();
   }
 
   private emitEnv() {
-    bus.emit('env', { day: this.day, weather: this.weather, sound: sound.on, clock: sound.clockOn });
+    bus.emit('env', { day: this.day, weather: this.weather, sound: sound.on, music: sound.prefs.music, clock: sound.clockOn });
   }
 
   private syncEnvObjects() {
@@ -486,6 +592,8 @@ export class WorldScene extends Phaser.Scene {
     this.dayT += ((this.day ? 1 : 0) - this.dayT) * k;
     const wantStorm = this.weather === 1 ? 0.55 : this.weather === 2 ? 1 : this.weather === 3 ? 0.35 : 0;
     this.stormT += (wantStorm - this.stormT) * k;
+    this.windT += (WIND[this.weather] - this.windT) * Math.min(1, dt * 0.6);
+    this.blowLeaves(dt);
     const dT = this.dayT, sT = this.stormT;
 
     this.skyDay.setAlpha(dT);
@@ -495,11 +603,16 @@ export class WorldScene extends Phaser.Scene {
     this.sun.setAlpha(dT * (1 - sT * 0.9));
     const hillTint = this.lerpColor(this.lerpColor(0x4a4c80, 0xffffff, dT), 0x8a93a8, sT * 0.7);
     for (const h of this.hills) h.setTint(hillTint);
+    // rectangles can't be tinted: multiply the fill colour by the tint by hand
+    this.hillFill.forEach((r, i) => {
+      const a = Phaser.Display.Color.IntegerToColor(HILL_FILL[i]), b = Phaser.Display.Color.IntegerToColor(hillTint);
+      r.setFillStyle(Phaser.Display.Color.GetColor((a.red * b.red) / 255, (a.green * b.green) / 255, (a.blue * b.blue) / 255));
+    });
     const cloudTint = this.lerpColor(this.lerpColor(0x5a5880, 0xffffff, dT), 0x7a8090, sT);
     for (const c of this.clouds) c.img.setTint(cloudTint).setAlpha(0.7 + sT * 0.3);
 
     // precipitation
-    const want = this.weather === 0 ? 0 : this.weather === 2 ? 260 : this.weather === 3 ? 140 : 170;
+    const want = this.weather === 0 || this.weather === 4 ? 0 : this.weather === 2 ? 260 : this.weather === 3 ? 140 : 170;
     const { vw, vh } = this.viewSize();
     const l = this.camL, t = this.camT;
     this.drops.forEach((d, i) => {
@@ -541,6 +654,7 @@ export class WorldScene extends Phaser.Scene {
   private drawSnow() {
     const g = this.snowGfx;
     g.clear();
+    for (const c of this.treeCanopies.values()) (c.getData('snow') as Phaser.GameObjects.Image).setAlpha(this.snowT);
     const h = Math.round(this.snowT * 5) * 2;
     if (h === 0) return;
     const { vw } = this.viewSize();
@@ -551,6 +665,21 @@ export class WorldScene extends Phaser.Scene {
       const hh = h + (h > 4 && (x * 7) % 3 === 0 ? 2 : 0);
       g.fillStyle(0xf4f8ff, 1).fillRect(x * TILE, y * TILE, TILE, hh);
       g.fillStyle(0xc8d8ee, 1).fillRect(x * TILE, y * TILE + hh - 2, TILE, 2);
+    }
+  }
+
+  /** Wind: canopies sway by one art pixel and, when it blows hard, leaves tear off and fly downwind. */
+  private blowLeaves(dt: number) {
+    for (const [t, c] of this.treeCanopies) {
+      const sway = Math.round(Math.sin(this.time_ * 2.2 + t.x * 0.7) * this.windT * 1.4) * 2;
+      const x = t.x * TILE + TILE / 2 + sway;
+      c.x = x;
+      (c.getData('snow') as Phaser.GameObjects.Image).x = x;
+      const onScreen = x > this.camL - 200 && x < this.camL + this.viewSize().vw + 200;
+      if (onScreen && this.windT > 0.5 && Math.random() < dt * this.windT * 1.6) {
+        const o = this.add.rectangle(x + (Math.random() - 0.5) * 120, c.y - 40 - Math.random() * 100, 4, 2, Math.random() < 0.5 ? 0x3f8a33 : 0x8ab83f).setDepth(5.5);
+        this.particles.push({ o, vx: 120 + Math.random() * 120, vy: 10 + Math.random() * 30, life: 3 + Math.random() * 2, grav: 12 });
+      }
     }
   }
 
@@ -630,8 +759,11 @@ export class WorldScene extends Phaser.Scene {
     this.hills.forEach((hill, i) => {
       const f = factors[i];
       hill.setPosition(l, horizon - 215 + i * 35 + (t + vh / 2 - horizon) * (1 - f) * 0.25);
-      hill.setSize(vw + 2, 240 + vh);
+      const texH = hill.texture.getSourceImage().height;
+      hill.setSize(vw + 2, texH);
       hill.tilePositionX = l * f;
+      // fill from the image's bottom row to below the view
+      this.hillFill[i].setPosition(l, hill.y + texH - 1).setSize(vw + 2, Math.max(0, t + vh - hill.y - texH + 4));
     });
     for (const c of this.clouds) {
       const span = vw + 300;
@@ -656,14 +788,16 @@ export class WorldScene extends Phaser.Scene {
     this.camT += (t - this.camT) * k;
     if (Math.abs(l - this.camL) < 0.2) this.camL = l;
     if (Math.abs(t - this.camT) < 0.2) this.camT = t;
-    for (const c of this.clouds) c.x += c.speed * dt * (1 + this.stormT * 2);
+    for (const c of this.clouds) c.x += c.speed * dt * (1 + this.stormT * 2 + this.windT * 3);
     this.applyCamera();
 
     this.updateEnv(dt);
+    this.updateFires(dt);
     this.chimneySmoke(dt);
     this.critters.update(dt, this.px + PW / 2, this.py + PH, this.time_, !this.day);
     this.updateSoundscape(dt);
     this.animate();
+    this.updateNearby();
     this.updateParticles(dt);
     this.lightTimer -= dt;
     if (this.lightTimer <= 0) {
@@ -709,11 +843,15 @@ export class WorldScene extends Phaser.Scene {
       const k = f.def.key;
       if (k !== 'clock' && k !== 'fireplace' && k !== 'campfire') continue;
       const d = f.def;
-      sound.place(k, this.hear((d.x + d.w / 2) * TILE, (d.y + d.h / 2) * TILE, k === 'campfire' ? 18 : k === 'clock' ? 16 : 14));
+      const h = this.hear((d.x + d.w / 2) * TILE, (d.y + d.h / 2) * TILE, k === 'campfire' ? 18 : k === 'clock' ? 16 : 14);
+      if (k !== 'clock') h.level *= this.fires[k].on ? this.fires[k].k : 0;
+      sound.place(k, h);
     }
-    const rain = this.weather === 1 ? 0.6 : this.weather === 2 ? 1 : 0;
+    // light rain is noticeably softer than a thunderstorm (which also plays heavier: see sound.setRain)
+    const rain = this.weather === 1 ? 0.45 : this.weather === 2 ? 1 : 0;
     const where = this.shelter();
-    sound.setRain(rain * { open: 1, roof: 0.45, deep: 0.12 }[where], { open: 1400, roof: 450, deep: 300 }[where]);
+    sound.setRain(rain * { open: 1, roof: 0.45, deep: 0.12 }[where], { open: 1400, roof: 450, deep: 300 }[where], this.weather === 2);
+    sound.setWind(this.windT * { open: 1, roof: 0.35, deep: 0.08 }[where], { open: 1800, roof: 500, deep: 250 }[where]);
     for (const c of this.critters.calls.splice(0)) sound.call(c.kind, this.hear(c.x, c.y - 8, 18));
   }
 
@@ -728,6 +866,9 @@ export class WorldScene extends Phaser.Scene {
         f.sprite.setFrame(Math.round((sw + 1) * 2));
       } else if (f.def.key === 'jukebox') {
         if (sound.on) f.sprite.setFrame(Math.floor(this.time_ * 4) % f.anim);
+      } else if (f.def.key === 'fireplace' || f.def.key === 'campfire') {
+        const fire = this.fires[f.def.key];
+        f.sprite.setFrame(!fire.on ? 4 : fire.k < 1 ? 5 + Math.min(2, Math.floor(fire.k * 3)) : frame % 4);
       } else f.sprite.setFrame(frame % f.anim);
     }
     for (const t of this.torchSprites) t.sprite.setFrame((frame + t.x) % 4);
@@ -1119,10 +1260,13 @@ export class WorldScene extends Phaser.Scene {
         tree.alive = false;
         const can = this.treeCanopies.get(tree);
         if (can) {
-          this.tweens.add({ targets: can, alpha: 0, y: can.y + 20, angle: this.facing * 12, duration: 450, onComplete: () => can.destroy() });
+          const snow = can.getData('snow') as Phaser.GameObjects.Image;
+          const branches = can.getData('branches') as Phaser.GameObjects.Image[];
+          this.tweens.add({ targets: [can, snow, ...branches], alpha: 0, y: '+=20', angle: this.facing * 12, duration: 450, onComplete: () => [can, snow, ...branches].forEach((o) => o.destroy()) });
           this.treeCanopies.delete(tree);
           for (let i = 0; i < 18; i++) this.leaf(can.x + (Math.random() - 0.5) * 80, can.y - Math.random() * 100);
         }
+        this.critters.unperch(tree);
         this.time.delayedCall(40000, () => this.regrow(tree));
       }
       this.pickup('wood', 'Wood', count);
@@ -1166,8 +1310,10 @@ export class WorldScene extends Phaser.Scene {
     tree.alive = true;
     this.spawnCanopy(tree);
     const c = this.treeCanopies.get(tree)!;
+    const snow = c.getData('snow') as Phaser.GameObjects.Image;
     c.setScale(0.2);
-    this.tweens.add({ targets: c, scale: 1, duration: 600, ease: 'Back.Out' });
+    snow.setScale(0.2);
+    this.tweens.add({ targets: [c, snow], scale: 1, duration: 600, ease: 'Back.Out' });
   }
 
   private pickup(item: string, label: string, count: number) {
@@ -1194,7 +1340,7 @@ export class WorldScene extends Phaser.Scene {
   /** Grey puffs drifting up from the chimney, leaning with the wind when it storms. */
   private chimneySmoke(dt: number) {
     this.smokeT -= dt;
-    if (this.smokeT > 0) return;
+    if (this.smokeT > 0 || !this.fires.fireplace.on) return;
     this.smokeT = 0.45 + Math.random() * 0.3;
     const x = (HX0 + 22) * TILE + (Math.random() - 0.5) * 12, y = (CEIL - 11) * TILE;
     const shade = this.day ? 0xd8d4cc : 0x8a8a96;
@@ -1346,6 +1492,60 @@ export class WorldScene extends Phaser.Scene {
     }, id);
   }
 
+  /** Finds the usable item within reach on the player's level, outlines it and tells the UI where it is. */
+  private updateNearby() {
+    let best: FurnitureObj | null = null;
+    if (!this.modalOpen && !this.sitting && !this.sleepBed) {
+      const pcx = this.px + PW / 2, feet = this.py + PH;
+      const level = (y: number) => (y <= F1 * TILE + 6 ? 1 : y <= F0 * TILE + 6 ? 0 : -1);
+      const pl = level(feet);
+      let bestGap = 1.5 * TILE;
+      for (const f of this.furniture) {
+        const d = f.def;
+        if (!d.interact || f.sprite.alpha < 0.5) continue;
+        if (level((d.y + d.h) * TILE) !== pl || Math.abs((d.y + d.h) * TILE - feet) > 4.2 * TILE) continue;
+        const gap = Math.max(0, Math.abs((d.x + d.w / 2) * TILE - pcx) - (d.w * TILE) / 2);
+        if (gap < bestGap || (gap === bestGap && best && Math.abs((d.x + d.w / 2) * TILE - pcx) < Math.abs((best.def.x + best.def.w / 2) * TILE - pcx))) {
+          best = f;
+          bestGap = gap;
+        }
+      }
+    }
+    this.nearby = best;
+    if (!this.outline.length)
+      for (const [dx, dy] of [[-2, 0], [2, 0], [0, -2], [0, 2]])
+        this.outline.push(this.add.sprite(0, 0, '__WHITE').setTint(0xfff3b0).setTintMode(Phaser.TintModes.FILL).setData('d', [dx, dy]).setVisible(false));
+    const s = best?.sprite;
+    const pulse = 0.65 + 0.35 * Math.sin(this.time_ * 6);
+    for (const o of this.outline) {
+      if (!s) {
+        o.setVisible(false);
+        continue;
+      }
+      const [dx, dy] = o.getData('d') as number[];
+      o.setTexture(s.texture.key, s.frame.name).setOrigin(s.originX, s.originY).setFlipX(s.flipX).setAngle(s.angle);
+      o.setDisplaySize(s.displayWidth, s.displayHeight).setPosition(s.x + dx, s.y + dy).setDepth(s.depth - 0.01).setAlpha(pulse).setVisible(true);
+    }
+    // hint box position on screen (the canvas fills the window)
+    let msg = '';
+    let x = 0, y = 0;
+    if (best) {
+      const z = this.zoomLevel;
+      msg = this.labelFor(best.def.interact!) || 'Use';
+      x = Math.round(((best.def.x + best.def.w / 2) * TILE - this.camL) * z);
+      y = Math.round((best.def.y * TILE - this.camT) * z);
+    }
+    const key = `${msg}|${x}|${y}`;
+    if (key !== this.nearSent) {
+      this.nearSent = key;
+      bus.emit('near', { text: msg || null, x, y });
+    }
+  }
+
+  private useNearby() {
+    if (this.nearby && !this.modalOpen) this.useFurniture(this.nearby);
+  }
+
   private setHighlight(id: StationId) {
     this.clearHighlight();
     const targets = this.furniture
@@ -1417,7 +1617,49 @@ export class WorldScene extends Phaser.Scene {
       case 'sleep':
         this.sleepIn(f);
         break;
+      case 'fire':
+        this.setFire(i.fire, !this.fires[i.fire].on);
+        break;
     }
+  }
+
+  private raining() {
+    return this.weather === 1 || this.weather === 2;
+  }
+
+  /** Light or put out a fire. The campfire won't light in the rain (snow is fine). */
+  private setFire(id: FireId, on: boolean, why?: string) {
+    const fire = this.fires[id], name = id === 'fireplace' ? 'Fireplace' : 'Campfire';
+    if (on && id === 'campfire' && this.raining()) {
+      bus.emit('toast', { text: 'Too wet to light the campfire while it rains' });
+      return;
+    }
+    fire.on = on;
+    fire.k = on ? 0 : 1;
+    const f = this.furniture.find((o) => o.def.key === id);
+    if (!f) return;
+    const cx = f.sprite.x + f.sprite.displayWidth / 2, by = f.sprite.y - (id === 'fireplace' ? 20 : 8);
+    sound.fireSfx(on ? 'ignite' : 'douse', this.hear(cx, by, id === 'campfire' ? 18 : 14));
+    if (on) this.sparkle(cx, by, 10);
+    else
+      for (let i = 0; i < 10; i++) {
+        // steam / smoke puff as it goes out
+        const o = this.add.rectangle(cx + (Math.random() - 0.5) * 30, by, 6, 6, 0xc8c8cc).setDepth(5.5).setAlpha(0.6);
+        this.particles.push({ o, vx: (Math.random() - 0.5) * 20, vy: -30 - Math.random() * 25, life: 1.2 + Math.random(), grav: 0, grow: 1.5 });
+      }
+    bus.emit('toast', { text: why ?? `${name} ${on ? 'lit' : 'put out'}` });
+  }
+
+  /** Flames catch over IGNITE seconds; rain puts the campfire out. */
+  private updateFires(dt: number) {
+    const IGNITE = 1.4;
+    for (const id of ['fireplace', 'campfire'] as const) {
+      const fire = this.fires[id];
+      if (fire.on && fire.k < 1) fire.k = Math.min(1, fire.k + dt / IGNITE);
+      const f = this.furniture.find((o) => o.def.key === id);
+      if (f?.glow) f.glow.base = fire.on ? 0.3 * fire.k : 0;
+    }
+    if (this.fires.campfire.on && this.raining()) this.setFire('campfire', false, 'The rain put out the campfire');
   }
 
   /** Flip a room's switch: its lamps, chandeliers and switch plate all follow. */
@@ -1547,7 +1789,9 @@ export class WorldScene extends Phaser.Scene {
     for (const f of w.furniture) {
       if (!f.light) continue;
       if (f.area && !this.roomLights[f.area]) continue;
-      src(f.x + (f.light.dx ?? 0), f.y + (f.light.dy ?? 0), f.light.strength * 1.1);
+      const fire = f.key === 'fireplace' || f.key === 'campfire' ? this.fires[f.key] : null;
+      if (fire && !fire.on) continue;
+      src(f.x + (f.light.dx ?? 0), f.y + (f.light.dy ?? 0), f.light.strength * 1.1 * (fire ? 0.4 + 0.6 * fire.k : 1));
     }
     src((this.px + PW / 2) / TILE, (this.py + PH / 2) / TILE, 0.62);
 

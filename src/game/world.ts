@@ -1,4 +1,4 @@
-import type { StationId } from '../data/portfolio';
+import { projects, type StationId } from '../data/portfolio';
 import type { ToolId } from '../bus';
 
 export const TILE = 32;
@@ -102,8 +102,8 @@ export const BX1 = HX1 + 22;
 export type FloorId = -1 | 0 | 1;
 export const floorY = (f: FloorId) => (f === 1 ? F1 : f === 0 ? F0 : FB);
 
-export type ToggleId = 'daynight' | 'weather' | 'sound' | 'clock';
-export type ModalId = 'education' | 'wardrobe';
+export type ToggleId = 'daynight' | 'weather' | 'sound' | 'music' | 'clock';
+export type ModalId = 'education' | 'experience' | 'robot' | 'wardrobe';
 
 export type Interact =
   | { kind: 'station'; station: StationId; label: string }
@@ -113,7 +113,9 @@ export type Interact =
   | { kind: 'modal'; modal: ModalId; label: string }
   | { kind: 'switch'; area: LightArea; label: string }
   | { kind: 'sit'; label: string }
-  | { kind: 'sleep'; label: string };
+  | { kind: 'sleep'; label: string }
+  | { kind: 'fire'; fire: FireId; label: string };
+export type FireId = 'fireplace' | 'campfire';
 
 /** Rooms whose lamps and chandeliers share one wall switch (torches are never switched). */
 export type LightArea = 'bedroom' | 'living' | 'study' | 'trophy';
@@ -137,12 +139,16 @@ export interface Furniture {
   seat?: { dx: number; lift: number; facing: 1 | -1 };
 }
 
+/** Leafy width of each crown size, in blocks (the canopy art is 4.5 / 5.5 / 6.5 blocks wide). */
+export const CROWN_W = [4.5, 5.5, 6.5];
+
 export interface Tree {
   x: number;
   base: number; // row of the ground tile under the trunk
   height: number;
   alive: boolean;
   variant: number;
+  size: number; // canopy size: 0 small, 1 medium, 2 large
 }
 
 export interface Door {
@@ -159,10 +165,13 @@ export interface StationDef {
   label: string;
 }
 
+/** Left edge of the first and last project chest in the basement (house-relative blocks). */
+const CHEST_X0 = 4.8, CHEST_X1 = 15.6;
+
 export const STATIONS: Record<StationId, StationDef> = {
   home: { id: 'home', x: HX0 + 18, floor: 0, label: 'Living room' },
-  skills: { id: 'skills', x: HX0 + 4.8, floor: -1, label: 'Workshop' },
-  projects: { id: 'projects', x: HX0 + 16.5, floor: -1, label: 'Storage' },
+  skills: { id: 'skills', x: HX0 + 18.8, floor: -1, label: 'Workshop' },
+  projects: { id: 'projects', x: HX0 + (CHEST_X0 + CHEST_X1) / 2 + 0.75, floor: -1, label: 'Storage' },
   achievements: { id: 'achievements', x: HX0 + 22, floor: 1, label: 'Trophy room' },
   contact: { id: 'contact', x: HX0 - 2.4, floor: 0, label: 'Mailbox' },
 };
@@ -334,17 +343,22 @@ export class World {
     // trees + plants
     let x = 6;
     while (x < w - 6) {
-      const inYard = (x > HX0 - 16 && x < HX1 + 8) || Math.abs(x - BX0) < 3 || Math.abs(x - BX1) < 3;
+      // keep the house, the yard furniture (campfire … lamppost) and the fences clear
+      const inYard = (x > HX0 - 13 && x < HX1 + 6) || Math.abs(x - BX0) < 2 || Math.abs(x - BX1) < 2;
       const top = this.surface[x];
       const flat = this.surface[x - 1] === top && this.surface[x + 1] === top;
-      if (!inYard && flat && this.get(x, top) === T.GRASS && this.get(x, top - 1) === T.AIR && r() < 0.32) {
-        this.plantTree(x, top, 4 + Math.floor(r() * 4));
-        x += 4 + Math.floor(r() * 4);
+      // inside the fenced plot (what visitors actually see) trees grow on gentle slopes too, and nearly every spot gets one
+      const gentle = Math.abs(this.surface[x - 1] - top) <= 1 && Math.abs(this.surface[x + 1] - top) <= 1;
+      // near the plot (in it, or in view past the fences) it's a dense wood of overlapping crowns
+      const nearPlot = x > BX0 - 22 && x < BX1 + 22;
+      if (!inYard && (flat || (nearPlot && gentle)) && this.get(x, top) === T.GRASS && this.get(x, top - 1) === T.AIR && r() < (nearPlot ? 0.92 : 0.55)) {
+        this.plantTree(x, top, 4 + Math.floor(r() * 6), Math.floor(r() * 3)); // 4–9 blocks of trunk, any crown size
+        x += 2; // plantTree keeps the crowns apart
       } else x++;
     }
     // a couple of trees framing the house
-    this.plantTree(HX0 - 17, S, 6);
-    this.plantTree(HX1 + 10, S, 5);
+    this.plantTree(HX0 - 17, S, 4 + Math.floor(r() * 6), 2);
+    this.plantTree(HX1 + 10, S, 4 + Math.floor(r() * 6), 2);
     for (let px = 1; px < w - 1; px++) {
       const top = this.surface[px];
       if (this.get(px, top) === T.GRASS && this.get(px, top - 1) === T.AIR && !(px >= HX0 - 14 && px <= HX1 + 5) && r() < 0.45)
@@ -368,10 +382,11 @@ export class World {
     }
   }
 
-  plantTree(x: number, base: number, height: number) {
-    if (this.trees.some((t) => Math.abs(t.x - x) < 4)) return;
+  plantTree(x: number, base: number, height: number, size = 1) {
+    // crowns may only just touch, never overlap
+    if (this.trees.some((t) => Math.abs(t.x - x) < (CROWN_W[t.size] + CROWN_W[size]) / 2 - 0.5)) return;
     for (let i = 1; i <= height; i++) this.set(x, base - i, T.TRUNK);
-    this.trees.push({ x, base, height, alive: true, variant: this.trees.length % 3 });
+    this.trees.push({ x, base, height, alive: true, variant: this.trees.length % 2, size });
   }
 
   private buildHouse() {
@@ -397,12 +412,15 @@ export class World {
     // ---------- wood-block frame: outer walls, floors, ceiling (4 blocks of headroom per floor)
     fill(HX0, CEIL, HX0, F0 - 1, T.BEAM);
     fill(HX1, CEIL, HX1, F0 - 1, T.BEAM);
+    // the upper floor's side walls use the same horizontal planks as the floors and door lintels
+    fill(HX0, CEIL + 1, HX0, F1 - 1, T.PLANK);
+    fill(HX1, CEIL + 1, HX1, F1 - 1, T.PLANK);
     fill(HX0, F0, HX1, F0, T.PLANK);
     fill(HX0, F1, HX1, F1, T.PLANK);
     fill(HX0, CEIL, HX1, CEIL, T.PLANK);
     // interior archways (3-block openings)
-    fill(X(15), F1 + 1, X(15), F0 - 4, T.BEAM);
-    fill(X(18), CEIL + 1, X(18), F1 - 4, T.BEAM);
+    fill(X(15), F1 + 1, X(15), F0 - 4, T.PLANK);
+    fill(X(18), CEIL + 1, X(18), F1 - 4, T.PLANK);
 
     // ---------- stairwells: platform stairs under a platform hatch, a landing at the top
     for (let i = 0; i <= 4; i++) this.set(UP0 + i, F0 - 1 - i, T.STAIR_R); // ground -> upper
@@ -445,7 +463,7 @@ export class World {
     const add = (f: Furniture) => this.furniture.push(f);
     const on = (floor: number, h: number) => floor - h; // top y so the piece stands on the floor
     const chandelier = (x: number, ceilRow: number, area: LightArea) =>
-      add({ key: 'chandelier', x, y: ceilRow + 1, w: 2, h: 1, area, interact: { kind: 'switch', area, label: '' }, light: { r: 6, strength: 0.85, color: 0xffc070, dx: 1, dy: 0.8 } });
+      add({ key: 'chandelier', x, y: ceilRow + 1, w: 2, h: 1, area, light: { r: 6, strength: 0.85, color: 0xffc070, dx: 1, dy: 0.8 } });
     const lightSwitch = (x: number, floor: number, area: LightArea) =>
       add({ key: 'switch', x, y: floor - 2.1, w: 0.5, h: 0.75, area, interact: { kind: 'switch', area, label: '' }, depth: 3 });
     // chairs are drawn facing right; flip to face left
@@ -453,9 +471,13 @@ export class World {
       add({ key: 'chair', x, y: on(floor, 1.5), w: 1, h: 1.5, flip: facing < 0, interact: { kind: 'sit', label: 'Chair — sit down' }, seat: { dx: facing > 0 ? 0.73 : 0.27, lift: 0, facing } });
 
     // Outside
-    add({ key: 'signpost', x: X(-6), y: on(g, 2), w: 2, h: 2, interact: { kind: 'station', station: 'home', label: 'Fikri — CS Undergrad & Web Dev' }, station: 'home' });
+    add({ key: 'signpost', x: X(-6), y: on(g, 2), w: 2, h: 2 }); // just a sign: not interactive
     add({ key: 'mailbox', x: X(-2.8), y: on(g, 1.75), w: 0.75, h: 1.75, interact: { kind: 'station', station: 'contact', label: 'Mailbox — Contact & CV' }, station: 'contact', primary: true });
-    add({ key: 'campfire', x: X(-11), y: on(g, 1), w: 2, h: 1, light: { r: 7, strength: 1, color: 0xff7a22, dx: 1, dy: 0.4 } });
+    add({ key: 'campfire', x: X(-11), y: on(g, 1), w: 2, h: 1, light: { r: 7, strength: 1, color: 0xff7a22, dx: 1, dy: 0.4 }, interact: { kind: 'fire', fire: 'campfire', label: 'Campfire' } });
+    // Viking banners on both outer walls, hung from the upper floor's beam line (F1) over the ground-floor doors;
+    // added before the potted plants so the plants stand in front of their hems
+    add({ key: 'vikingbanner', x: HX0 - 1.05, y: F1 + 1, w: 1, h: 3 });
+    add({ key: 'vikingbanner', x: HX1 + 1.05, y: F1 + 1, w: 1, h: 3, flip: true });
     // potted plants by both doors
     add({ key: 'plantpot', x: X(-1.3), y: on(g, 1.75), w: 1, h: 1.75 });
     add({ key: 'plantpot', x: HX1 + 1.2, y: on(g, 1.75), w: 1, h: 1.75 });
@@ -464,20 +486,21 @@ export class World {
     // Bedroom (ground floor, left)
     add({ key: 'bed', x: X(1.4), y: on(g, 1.25), w: 3, h: 1.25, interact: { kind: 'sleep', label: '' } });
     // the bedroom's only light: a standing lamp by the bed
-    add({ key: 'lamp', x: X(4.7), y: on(g, 2.75), w: 0.75, h: 2.75, area: 'bedroom', interact: { kind: 'switch', area: 'bedroom', label: '' }, light: { r: 5, strength: 0.85, color: 0xffd08a, dx: 0.375, dy: 0.4 } });
+    add({ key: 'lamp', x: X(4.7), y: on(g, 2.75), w: 0.75, h: 2.75, area: 'bedroom', light: { r: 5, strength: 0.85, color: 0xffd08a, dx: 0.375, dy: 0.4 } });
     add({ key: 'clock', x: X(6.2), y: on(g, 3), w: 1, h: 3, interact: { kind: 'toggle', toggle: 'clock', label: '' } });
     add({ key: 'wardrobe', x: X(8.4), y: on(g, 3), w: 2, h: 3, interact: { kind: 'modal', modal: 'wardrobe', label: 'Wardrobe — change your style' } });
     lightSwitch(X(14.3), g, 'bedroom');
+    // tool rack on the bedroom wall, right above the window
+    add({ key: 'rack', x: X(10.5), y: g - 4, w: 3, h: 1, depth: 4 });
+    add({ key: 'tool_pickaxe', x: X(10.6), y: g - 4, w: 1, h: 1, interact: { kind: 'tool', tool: 'pickaxe', label: 'Copper Pickaxe — equip' }, depth: 5 });
+    add({ key: 'tool_axe', x: X(11.5), y: g - 4, w: 1, h: 1, interact: { kind: 'tool', tool: 'axe', label: 'Iron Axe — equip' }, depth: 5 });
+    add({ key: 'tool_goldpick', x: X(12.4), y: g - 4, w: 1, h: 1, interact: { kind: 'tool', tool: 'goldpick', label: 'Gold Pickaxe — equip' }, depth: 5 });
 
     // Living room (ground floor, right) — stairwell up and down on the far right
     add({ key: 'sofa', x: X(16.4), y: on(g, 1.25), w: 2.5, h: 1.25, interact: { kind: 'sit', label: 'Sofa — sit down' }, seat: { dx: 1.3, lift: 0, facing: 1 } });
-    // tool rack on the living-room wall, above the sofa
-    add({ key: 'rack', x: X(16.7), y: g - 3.9, w: 3, h: 1.5, depth: 4 });
-    add({ key: 'tool_pickaxe', x: X(16.8), y: g - 3.75, w: 1, h: 1, interact: { kind: 'tool', tool: 'pickaxe', label: 'Copper Pickaxe — click to equip' }, depth: 5 });
-    add({ key: 'tool_axe', x: X(17.7), y: g - 3.75, w: 1, h: 1, interact: { kind: 'tool', tool: 'axe', label: 'Iron Axe — click to equip' }, depth: 5 });
-    add({ key: 'tool_goldpick', x: X(18.6), y: g - 3.75, w: 1, h: 1, interact: { kind: 'tool', tool: 'goldpick', label: 'Gold Pickaxe — click to equip' }, depth: 5 });
-    add({ key: 'fireplace', x: X(20), y: on(g, 3), w: 3, h: 3, interact: { kind: 'station', station: 'home', label: 'Fireplace — About Fikri' }, station: 'home', primary: true, light: { r: 8, strength: 1.15, color: 0xff8a2a, dx: 1.5, dy: 2.2 } });
-    add({ key: 'jukebox', x: X(23.4), y: on(g, 2), w: 1.5, h: 2, interact: { kind: 'toggle', toggle: 'sound', label: 'Jukebox — sound on / off' } });
+    // fireplace (click to light / put out), centred on the chimney: breast X21-22, roof stack X21-22, basement furnace below
+    add({ key: 'fireplace', x: X(20.5), y: on(g, 3), w: 3, h: 3, light: { r: 8, strength: 1.15, color: 0xff8a2a, dx: 1.5, dy: 2.2 }, interact: { kind: 'fire', fire: 'fireplace', label: 'Fireplace' } });
+    add({ key: 'jukebox', x: X(23.7), y: on(g, 2), w: 1.5, h: 2, interact: { kind: 'toggle', toggle: 'music', label: 'Jukebox — music on / off' } });
     chair(X(25.2), g, 1); // facing the table
     add({ key: 'table', x: X(26.2), y: on(g, 1.25), w: 2, h: 1.25 });
     chair(X(28.2), g, -1); // facing the table
@@ -488,7 +511,7 @@ export class World {
     chair(X(1.2), u, 1);
     add({ key: 'desk', x: X(2.1), y: on(u, 1.75), w: 3, h: 1.75, interact: { kind: 'station', station: 'contact', label: 'Writing desk — Contact & CV' }, station: 'contact' });
     add({ key: 'bookshelf', x: X(6), y: on(u, 3), w: 2, h: 3, interact: { kind: 'modal', modal: 'education', label: 'Bookshelf — Education' } });
-    add({ key: 'bookshelf', x: X(8.2), y: on(u, 3), w: 2, h: 3, interact: { kind: 'modal', modal: 'education', label: 'Bookshelf — Education' }, flip: true });
+    add({ key: 'bookshelf', x: X(8.2), y: on(u, 3), w: 2, h: 3, interact: { kind: 'modal', modal: 'experience', label: 'Bookshelf — Experience' }, flip: true });
     add({ key: 'weather', x: X(11), y: on(u, 2.5), w: 1, h: 2.5, interact: { kind: 'toggle', toggle: 'weather', label: 'Weather station — change the weather' } });
     chandelier(X(8.1), CEIL, 'study'); // centred in the study (X1..X17)
     // desk candle: always lit, not on the switch
@@ -498,33 +521,34 @@ export class World {
     // Trophy room (upper floor, right): trophy shelf, medal shelf, robot
     add({ key: 'trophyshelf', x: X(19.8), y: u - 3.8, w: 4, h: 2.5, interact: { kind: 'station', station: 'achievements', label: 'Trophy shelf — Achievements' }, station: 'achievements', primary: true });
     add({ key: 'medalshelf', x: X(24.2), y: u - 3.6, w: 2, h: 1.5, interact: { kind: 'station', station: 'achievements', label: 'Medal shelf — Achievements' }, station: 'achievements' });
-    add({ key: 'robot', x: X(26.8), y: on(u, 2), w: 1.5, h: 2, interact: { kind: 'station', station: 'achievements', label: 'Humanoid robot — ARC 2026' }, station: 'achievements' });
+    add({ key: 'robot', x: X(26.8), y: on(u, 2), w: 1.5, h: 2, interact: { kind: 'modal', modal: 'robot', label: 'Humanoid robot — ARC 2026' } });
     add({ key: 'banner', x: X(31.4), y: u - 3.8, w: 0.75, h: 2.5 });
     add({ key: 'banner', x: X(36.2), y: u - 3.8, w: 0.75, h: 2.5 });
     chandelier(X(29.1), CEIL, 'trophy');
     lightSwitch(X(19.1), u, 'trophy');
 
-    // Basement: workshop (left) and storage chests (middle)
-    add({ key: 'workbench', x: X(2.5), y: on(b, 1), w: 2, h: 1, interact: { kind: 'station', station: 'skills', label: 'Workbench — Skills' }, station: 'skills', primary: true });
-    add({ key: 'anvil', x: X(5.3), y: on(b, 1), w: 1.5, h: 1, interact: { kind: 'station', station: 'skills', label: 'Anvil — Skills' }, station: 'skills' });
-    add({ key: 'furnace', x: X(7.3), y: on(b, 2), w: 2, h: 2, light: { r: 6, strength: 0.9, color: 0xff6a1a, dx: 1, dy: 1.4 } });
-    const chestIds = ['finance', 'typopulse', 'antigravity', 'penang', 'library'];
-    const chestKeys = ['chest_gold', 'chest_wood', 'chest_wood', 'chest_wood', 'chest_gold'];
-    chestIds.forEach((id, i) => {
-      add({ key: chestKeys[i], x: X(11.2) + i * 2.2, y: on(b, 1.25), w: 1.5, h: 1.25, interact: { kind: 'chest', projectId: id, label: '' }, station: 'projects', primary: i === 2 });
+    // Basement, left to right: crates and a barrel by the wall, the project chests, then the workshop round the
+    // furnace (which sits under the chimney): workbench on its left, anvil on its right
+    add({ key: 'workbench', x: X(17.8), y: on(b, 1), w: 2, h: 1, interact: { kind: 'station', station: 'skills', label: 'Workbench — Skills' }, station: 'skills', primary: true });
+    add({ key: 'anvil', x: X(23.6), y: on(b, 1), w: 1.5, h: 1 }); // decoration
+    // furnace: same chimney column as the fireplace above (X21-22)
+    add({ key: 'furnace', x: X(21), y: on(b, 2), w: 2, h: 2, light: { r: 6, strength: 0.9, color: 0xff6a1a, dx: 1, dy: 1.4 } });
+    // one chest per project, spread between the barrel (ends ~X4.6) and the workbench (X17.8)
+    const step = Math.min(2.2, (CHEST_X1 - CHEST_X0) / Math.max(1, projects.length - 1));
+    projects.forEach((p, i) => {
+      add({ key: `chest_${p.chest}`, x: X(CHEST_X0 + i * step), y: on(b, 1.25), w: 1.5, h: 1.25, interact: { kind: 'chest', projectId: p.id, label: '' }, station: 'projects', primary: i === Math.floor(projects.length / 2) });
     });
-    // cobwebs in the basement corners and along the ceiling
+    // cobwebs only in the two ceiling corners, where walls meet the ceiling (none in mid-air)
     add({ key: 'cobweb', x: X(1), y: F0 + 1, w: 2, h: 2, depth: 1 });
-    add({ key: 'cobweb', x: X(9), y: F0 + 1, w: 1.5, h: 1.5, depth: 1 });
-    add({ key: 'cobweb', x: X(24), y: F0 + 1, w: 1.5, h: 1.5, depth: 1, flip: true });
-    add({ key: 'barrel', x: X(23.2), y: on(b, 1.5), w: 1, h: 1.5 });
-    add({ key: 'crate', x: X(24.4), y: on(b, 1), w: 1, h: 1 });
-    add({ key: 'crate', x: X(25.5), y: on(b, 1), w: 1, h: 1 });
-    add({ key: 'crate', x: X(24.9), y: on(b, 2), w: 1, h: 1 });
+    add({ key: 'cobweb', x: HX1 - 1.5, y: F0 + 1, w: 1.5, h: 1.5, depth: 1, flip: true });
+    add({ key: 'crate', x: X(1.3), y: on(b, 1), w: 1, h: 1 });
+    add({ key: 'crate', x: X(2.4), y: on(b, 1), w: 1, h: 1 });
+    add({ key: 'crate', x: X(1.85), y: on(b, 2), w: 1, h: 1 });
+    add({ key: 'barrel', x: X(3.6), y: on(b, 1.5), w: 1, h: 1.5 });
 
     // Torches only where there is no switched light: the basement and the dark stairwell landing
     for (const [tx, ty] of [
-      [X(9.6), b - 3], [X(22), b - 3], [X(30), b - 3],
+      [X(4.6), b - 3], [X(16.6), b - 3], [X(30), b - 3],
       [X(37), g - 3],
     ])
       this.torches.push({ x: Math.floor(tx), y: ty });

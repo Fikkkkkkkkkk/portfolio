@@ -7,9 +7,13 @@ export interface BusEvents {
   /** UI -> game: walk to a station (hotbar). */
   nav: { station: StationId };
   /** game -> UI: open a modal. */
-  open: { modal: StationId | 'project' | 'education' | 'wardrobe'; projectId?: string };
+  open: { modal: StationId | 'project' | 'education' | 'experience' | 'robot' | 'wardrobe'; projectId?: string };
   /** game -> UI: hover tooltip text (null hides). */
   hover: { text: string | null; x: number; y: number };
+  /** game -> UI: the usable item next to the player (screen position of its top centre); null text hides. */
+  near: { text: string | null; x: number; y: number };
+  /** UI -> game: use the item next to the player (hint box or the touch action button). */
+  use: Record<string, never>;
   /** game -> UI: equipped tool changed. */
   equip: { tool: ToolId | null };
   /** UI -> game: stow tool. */
@@ -23,11 +27,11 @@ export interface BusEvents {
   /** UI -> game: a modal opened or closed (pauses keyboard). */
   modal: { open: boolean };
   /** UI -> game: flip an environment toggle. */
-  toggle: { toggle: 'daynight' | 'weather' | 'sound' | 'clock' };
-  /** game -> UI: current environment. weather: 0 clear, 1 rain, 2 storm, 3 snow. */
+  toggle: { toggle: 'daynight' | 'weather' | 'sound' | 'music' | 'clock' };
+  /** game -> UI: current environment. weather: 0 clear, 1 rain, 2 storm, 3 snow, 4 windy. */
   /** game -> UI: the player lay down in bed; show the sleep transition. */
   sleep: { toNight: boolean; ms: number };
-  env: { day: boolean; weather: number; sound: boolean; clock: boolean };
+  env: { day: boolean; weather: number; sound: boolean; music: boolean; clock: boolean };
   /** UI -> game: on-screen touch buttons. */
   touch: { key: 'left' | 'right' | 'jump' | 'down'; down: boolean };
   /** UI -> game: the player picked a new outfit in the wardrobe. */
@@ -53,3 +57,15 @@ class Bus {
 }
 
 export const bus = new Bus();
+
+/**
+ * True when keys pressed now should type text rather than play: a text-like <input>, a <textarea> or an
+ * editable area has focus. Tick boxes, buttons and the like don't count, so E, Q and 1-5 still work after
+ * clicking one (e.g. in Sound settings).
+ */
+export function isTyping(el: Element | null = document.activeElement): boolean {
+  if (!el) return false;
+  if (el instanceof HTMLTextAreaElement || (el as HTMLElement).isContentEditable) return true;
+  return el instanceof HTMLInputElement && !NOT_TEXT.has(el.type);
+}
+const NOT_TEXT = new Set(['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file', 'image', 'hidden']);

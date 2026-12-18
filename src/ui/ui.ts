@@ -1,7 +1,8 @@
-import { bus, type ToolId } from '../bus';
+import { bus, isTyping, type ToolId } from '../bus';
 import { setupTour } from './tour';
+import { sound, type SoundPref } from '../game/audio';
 import { DEFAULT_STYLE, STYLE_PARTS, type Style, loadStyle, saveStyle, stylePreview } from '../game/art/character';
-import { achievements, contact, education, profile, projects, skills, stations, type StationId } from '../data/portfolio';
+import { type Achievement, achievements, contact, education, experience, profile, projects, skills, stations, type StationId } from '../data/portfolio';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
@@ -20,9 +21,29 @@ export function initUI(root: HTMLElement, icons: Record<string, string>) {
         <div class="flex items-center gap-1">
           <button id="env-day" class="btn grid h-8 w-8 place-items-center bg-panel2" title="Day / night (bed)" aria-label="Switch day or night"><img alt="" class="h-6 w-6"/></button>
           <button id="env-weather" class="btn grid h-8 w-8 place-items-center bg-panel2" title="Weather (weather station)" aria-label="Change the weather"><img alt="" class="h-6 w-6"/></button>
-          <button id="env-sound" class="btn grid h-8 w-8 place-items-center bg-panel2" title="Sound (jukebox): music, effects and ambience" aria-label="Turn sound on or off"><img alt="" class="h-6 w-6"/></button>
-          <button id="env-clock" class="btn grid h-8 w-8 place-items-center bg-panel2" title="Clock ticking (grandfather clock)" aria-label="Turn clock ticking on or off"><img alt="" class="h-6 w-6"/></button>
+          <button id="snd-btn" class="btn grid h-8 w-8 place-items-center bg-panel2" title="Sound settings" aria-label="Sound settings" aria-expanded="false" aria-controls="snd-panel"><img alt="" class="h-6 w-6"/></button>
           <button id="help-toggle" class="btn h-8 bg-panel2 px-2 text-xs text-parch" aria-expanded="true" aria-controls="help-body">Hide</button>
+        </div>
+      </div>
+      <div id="snd-panel" class="mt-2 hidden space-y-1.5 rounded border-2 border-[#2a1c12] bg-panel2 p-2 text-xs">
+        <p class="font-pixel text-sm text-gold">Sound settings</p>
+        <label class="flex items-center gap-2 font-semibold"><input type="checkbox" id="snd-master" class="h-3.5 w-3.5 accent-[#e0a040]"/>Sound — everything below</label>
+        <div id="snd-list" class="space-y-1.5 border-l-2 border-[#2a1c12] pl-3">
+        <label class="flex items-center gap-2"><input type="checkbox" data-snd="music" class="h-3.5 w-3.5 accent-[#e0a040]"/>Music — jukebox</label>
+        <label class="flex items-center gap-2"><input type="checkbox" data-snd="fire" class="h-3.5 w-3.5 accent-[#e0a040]"/>Fire — fireplace &amp; campfire</label>
+        <label class="flex items-center gap-2"><input type="checkbox" data-snd="clock" class="h-3.5 w-3.5 accent-[#e0a040]"/>Clock ticking</label>
+        <label class="flex items-center gap-2"><input type="checkbox" data-snd="weather" class="h-3.5 w-3.5 accent-[#e0a040]"/>Weather — rain, wind &amp; thunder</label>
+        <details class="group">
+          <summary class="flex cursor-pointer list-none items-center gap-2">
+            <input type="checkbox" id="snd-creatures" class="h-3.5 w-3.5 accent-[#e0a040]"/>Living creatures
+            <span class="ml-auto text-muted transition group-open:rotate-90">▸</span>
+          </summary>
+          <div class="mt-1 space-y-1 border-l-2 border-[#2a1c12] pl-3">
+            <label class="flex items-center gap-2"><input type="checkbox" data-snd="chicken" class="h-3.5 w-3.5 accent-[#e0a040]"/>Chickens</label>
+            <label class="flex items-center gap-2"><input type="checkbox" data-snd="bird" class="h-3.5 w-3.5 accent-[#e0a040]"/>Birds</label>
+            <label class="flex items-center gap-2"><input type="checkbox" data-snd="mouse" class="h-3.5 w-3.5 accent-[#e0a040]"/>Mice</label>
+          </div>
+        </details>
         </div>
       </div>
       <ul id="help-body" class="mt-2 space-y-1 text-xs text-parch/90">
@@ -84,7 +105,13 @@ export function initUI(root: HTMLElement, icons: Record<string, string>) {
       <button id="rotate-skip" class="text-xs text-muted underline">Continue in portrait</button>
     </div>
 
-    <div id="tooltip" class="pointer-events-none fixed z-40 hidden rounded border-2 border-[#2a1c12] bg-black/85 px-2 py-1 font-pixel text-sm text-parch shadow-lg"></div>
+    <button id="near-hint" type="button" class="fixed z-30 hidden -translate-x-1/2 -translate-y-full items-center gap-1.5 whitespace-nowrap rounded border-2 border-[#2a1c12] bg-black/80 px-2 py-1 font-pixel text-xs text-parch shadow-lg hover:border-gold">
+      <kbd class="near-key rounded border border-parch/60 bg-panel2 px-1 text-[0.7rem] leading-4 text-gold">E</kbd><span id="near-text"></span>
+    </button>
+    <button id="use-btn" type="button" class="btn fixed bottom-[7.6rem] right-3 z-30 hidden h-14 min-w-14 max-w-[9rem] flex-col items-center justify-center rounded-full bg-gold/90 px-2 font-pixel text-[0.65rem] leading-tight text-[#2a1c12] shadow-lg" aria-label="Use the highlighted item">
+      <span class="text-base leading-none">✋</span><span id="use-text" class="truncate"></span>
+    </button>
+        <div id="tooltip" class="pointer-events-none fixed z-40 hidden rounded border-2 border-[#2a1c12] bg-black/85 px-2 py-1 font-pixel text-sm text-parch shadow-lg"></div>
 
     <div id="modal-wrap" class="fixed inset-0 z-40 hidden items-center justify-center bg-black/55 p-3 backdrop-blur-[2px]">
       <div id="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" class="pixel-frame modal-enter relative flex max-h-[86vh] w-full max-w-2xl flex-col bg-panel text-parch">
@@ -139,7 +166,7 @@ export function initUI(root: HTMLElement, icons: Record<string, string>) {
       closeModal();
       return;
     }
-    if ((e.target as HTMLElement).closest?.('input, textarea, select, [contenteditable]')) return; // typing in a form
+    if (isTyping(e.target as Element)) return; // typing in a form
     const n = Number(e.key);
     if (n >= 1 && n <= stations.length && !e.ctrlKey && !e.metaKey && !e.altKey) nav(stations[n - 1].id);
   });
@@ -236,6 +263,17 @@ export function initUI(root: HTMLElement, icons: Record<string, string>) {
   const navBtn = (id: StationId, label: string) =>
     `<button data-go="${id}" class="btn inline-flex items-center gap-2 bg-panel2 px-3 py-1.5 text-sm text-parch"><img src="${icons[id]}" class="h-5 w-5" alt=""/>${esc(label)}</button>`;
 
+  const trophyCard = (a: Achievement) =>
+    `<article class="flex items-start gap-4 rounded border-2 border-[#2a1c12] bg-panel2 p-4">
+      <img src="${icons.achievements}" alt="" class="h-14 w-14 shrink-0"/>
+      <div>
+        <p class="font-pixel text-2xl text-gold">${esc(a.place)}</p>
+        <h3 class="font-pixel text-lg text-parch">${esc(a.title)}</h3>
+        ${a.detail ? `<p class="mt-1 text-sm text-parch/90">${esc(a.detail)}</p>` : ''}
+        <p class="text-sm text-muted">${[a.team, a.year].filter(Boolean).map((v) => esc(String(v))).join(' · ')}</p>
+      </div>
+    </article>`;
+
   const views: Record<StationId, () => { title: string; html: string }> = {
     home: () => ({
       title: profile.name,
@@ -284,28 +322,12 @@ export function initUI(root: HTMLElement, icons: Record<string, string>) {
     }),
     achievements: () => ({
       title: 'Trophy Shelf — Achievements',
-      html: achievements
-        .map(
-          (a) => `<article class="flex items-start gap-4 rounded border-2 border-[#2a1c12] bg-panel2 p-4">
-            <img src="${icons.achievements}" alt="" class="h-14 w-14 shrink-0"/>
-            <div>
-              <p class="font-pixel text-2xl text-gold">${esc(a.place)}</p>
-              <h3 class="font-pixel text-lg text-parch">${esc(a.title)}</h3>
-              <p class="mt-1 text-sm text-parch/90">${esc(a.category)}</p>
-              <p class="text-sm text-muted">${esc(a.team)}</p>
-            </div>
-          </article>`,
-        )
-        .join(''),
+      html: achievements.map(trophyCard).join(''),
     }),
     contact: () => ({
       title: 'Mailbox — Contact & CV',
       html: `
         <div class="space-y-4">
-          <div class="rounded border-2 border-[#2a1c12] bg-panel2 p-4">
-            <p class="font-pixel text-base text-ember">${esc(contact.internship.status)}</p>
-            <p class="text-parch/90">${esc(contact.internship.detail)}</p>
-          </div>
           <div class="flex flex-wrap gap-2">
             ${linkBtn(contact.github, `GitHub · ${contact.githubHandle}`, 'bg-[#2b2f3a]')}
             ${linkBtn(contact.linkedin, 'LinkedIn', 'bg-[#2f5d8a]')}
@@ -360,19 +382,17 @@ export function initUI(root: HTMLElement, icons: Record<string, string>) {
     };
   }
 
-  const educationView = () => ({
-    title: 'Bookshelf — Education',
-    html: education
-      .map(
-        (e) => `<article class="rounded border-2 border-[#2a1c12] bg-panel2 p-4">
-          <h3 class="font-pixel text-lg text-ember">${esc(e.title)}</h3>
-          <p class="text-parch/90">${esc(e.place)}</p>
-          ${e.period ? `<p class="text-sm text-muted">${esc(e.period)}</p>` : ''}
-          ${e.notes.length ? `<ul class="mt-2 list-inside list-[square] text-sm text-parch/85 marker:text-ember">${e.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
-        </article>`,
-      )
-      .join(''),
-  });
+  const entry = (e: { title: string; place: string; period: string; notes: string[] }) =>
+    `<article class="rounded border-2 border-[#2a1c12] bg-panel2 p-4">
+      <h3 class="font-pixel text-lg text-ember">${esc(e.title)}</h3>
+      <p class="text-parch/90">${esc(e.place)}</p>
+      ${e.period ? `<p class="text-sm text-muted">${esc(e.period)}</p>` : ''}
+      ${e.notes.length ? `<ul class="mt-2 list-inside list-[square] text-sm text-parch/85 marker:text-ember">${e.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
+    </article>`;
+  const educationView = () => ({ title: 'Bookshelf — Education', html: education.map(entry).join('') });
+  const experienceView = () => ({ title: 'Bookshelf — Experience', html: experience.map(entry).join('') });
+  // the humanoid robot in the trophy room: just the robotics award
+  const robotView = () => ({ title: 'Humanoid Robot — ARC 2026', html: achievements.filter((a) => a.robot).map(trophyCard).join('') });
 
   const projectView = (id: string) => {
     const p = projects.find((x) => x.id === id)!;
@@ -380,6 +400,7 @@ export function initUI(root: HTMLElement, icons: Record<string, string>) {
       title: p.title,
       html: `
         ${p.image ? `<img src="${esc(p.image)}" alt="Screenshot of ${esc(p.title)}" class="mb-4 w-full rounded border-2 border-[#2a1c12]" loading="lazy"/>` : ''}
+        ${p.period ? `<p class="mb-1 text-sm text-muted">${esc(p.period)}</p>` : ''}
         <p class="mb-3 leading-relaxed text-parch/90">${esc(p.summary)}</p>
         <ul class="mb-4 list-inside list-[square] space-y-1 text-sm text-parch/85 marker:text-ember">${p.details.map((d) => `<li>${esc(d)}</li>`).join('')}</ul>
         <div class="mb-4 flex flex-wrap gap-1.5">${p.stack.map(chip).join('')}</div>
@@ -488,6 +509,8 @@ export function initUI(root: HTMLElement, icons: Record<string, string>) {
   bus.on('open', ({ modal, projectId }) => {
     if (modal === 'project') openModal(projectView(projectId!), icons.projects);
     else if (modal === 'education') openModal(educationView(), icons.education);
+    else if (modal === 'experience') openModal(experienceView(), icons.education);
+    else if (modal === 'robot') openModal(robotView(), icons.achievements);
     else if (modal === 'wardrobe') openWardrobe();
     else {
       // already showing (e.g. opened by a click, then again when the walk arrives): keep what was typed
@@ -540,23 +563,52 @@ export function initUI(root: HTMLElement, icons: Record<string, string>) {
   });
 
   // ---------------------------------------------------------------- environment toggles
-  const envDay = $('env-day'), envWeather = $('env-weather'), envSound = $('env-sound'), envClock = $('env-clock');
+  const envDay = $('env-day'), envWeather = $('env-weather');
   envDay.onclick = () => bus.emit('toggle', { toggle: 'daynight' });
   envWeather.onclick = () => bus.emit('toggle', { toggle: 'weather' });
-  envSound.onclick = () => bus.emit('toggle', { toggle: 'sound' });
-  envClock.onclick = () => bus.emit('toggle', { toggle: 'clock' });
-  const weatherNames = ['Clear', 'Rain', 'Storm', 'Snow'];
-  bus.on('env', ({ day, weather, sound, clock }) => {
-    envClock.querySelector('img')!.src = icons.clock;
-    envClock.style.opacity = clock ? '1' : '0.55';
-    envClock.title = clock ? 'Clock ticking on — click to stop' : 'Clock ticking off — click to hear it';
+  // ---------------------------------------------------------------- sound settings
+  const sndBtn = $('snd-btn'), sndPanel = $('snd-panel'), creaturesBox = $<HTMLInputElement>('snd-creatures');
+  const sndBoxes = [...sndPanel.querySelectorAll<HTMLInputElement>('[data-snd]')];
+  const CREATURES: SoundPref[] = ['chicken', 'bird', 'mouse'];
+  sndBtn.onclick = () => {
+    const open = sndPanel.classList.toggle('hidden') === false;
+    sndBtn.setAttribute('aria-expanded', String(open));
+  };
+  const syncCreatures = () => {
+    const on = CREATURES.filter((k) => sound.prefs[k]).length;
+    creaturesBox.checked = on === CREATURES.length;
+    creaturesBox.indeterminate = on > 0 && on < CREATURES.length;
+  };
+  for (const b of sndBoxes) {
+    const k = b.dataset.snd!;
+    b.checked = sound.prefs[k as SoundPref];
+    b.onchange = () => {
+      if (k === 'clock') bus.emit('toggle', { toggle: 'clock' }); // also flips the in-world clock
+      else sound.setPref(k as SoundPref, b.checked);
+      syncCreatures();
+    };
+  }
+  const master = $<HTMLInputElement>('snd-master');
+  master.onchange = () => bus.emit('toggle', { toggle: 'sound' });
+  creaturesBox.onclick = (e) => e.stopPropagation(); // ticking the box must not open/close the dropdown
+  creaturesBox.onchange = () => {
+    for (const k of CREATURES) sound.setPref(k, creaturesBox.checked);
+    for (const b of sndBoxes) if (CREATURES.includes(b.dataset.snd as SoundPref)) b.checked = creaturesBox.checked;
+  };
+  syncCreatures();
+
+  const weatherNames = ['Clear', 'Rain', 'Storm', 'Snow', 'Windy'];
+  bus.on('env', ({ day, weather, sound: soundOn, music, clock }) => {
+    sndPanel.querySelector<HTMLInputElement>('[data-snd=clock]')!.checked = clock;
+    sndPanel.querySelector<HTMLInputElement>('[data-snd=music]')!.checked = music;
+    master.checked = soundOn;
+    $('snd-list').style.opacity = soundOn ? '1' : '0.5';
+    sndBtn.querySelector('img')!.src = soundOn ? icons.sound_on : icons.sound_off;
+    sndBtn.title = soundOn ? 'Sound on — click for sound settings' : 'Sound off — click to turn it on or pick sounds';
     envDay.querySelector('img')!.src = day ? icons.sun : icons.moon;
     envDay.title = day ? 'Daytime — click for night' : 'Night — click for day';
     envWeather.querySelector('img')!.src = icons[`weather${weather}`];
     envWeather.title = `Weather: ${weatherNames[weather]} — click to change`;
-    envSound.querySelector('img')!.src = sound ? icons.sound_on : icons.sound_off;
-    envSound.style.opacity = sound ? '1' : '0.55';
-    envSound.title = sound ? 'Sound on — click to mute' : 'Sound off — click for music, effects and ambience';
   });
 
   // ---------------------------------------------------------------- touch controls
@@ -578,6 +630,24 @@ export function initUI(root: HTMLElement, icons: Record<string, string>) {
     b.addEventListener('pointerdown', set(true));
     for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(ev, set(false));
     b.addEventListener('contextmenu', (e) => e.preventDefault());
+  });
+
+  // ---------------------------------------------------------------- the usable item next to the player
+  const nearHint = $('near-hint'), nearText = $('near-text'), useBtn = $('use-btn'), useText = $('use-text');
+  nearHint.onclick = useBtn.onclick = () => bus.emit('use', {});
+  bus.on('near', ({ text, x, y }) => {
+    const show = !!text && !modalOpen;
+    const touch = coarse.matches;
+    nearHint.classList.toggle('hidden', !show);
+    nearHint.classList.toggle('flex', show);
+    nearHint.querySelector('.near-key')!.classList.toggle('hidden', touch);
+    useBtn.classList.toggle('hidden', !show || !touch);
+    useBtn.classList.toggle('flex', show && touch);
+    if (!show) return;
+    nearText.textContent = text;
+    useText.textContent = text!.split(' — ')[0];
+    nearHint.style.left = `${Math.max(nearHint.offsetWidth / 2 + 6, Math.min(window.innerWidth - nearHint.offsetWidth / 2 - 6, x))}px`;
+    nearHint.style.top = `${Math.max(nearHint.offsetHeight + 6, y - 8)}px`;
   });
 
   // ---------------------------------------------------------------- landscape on phones

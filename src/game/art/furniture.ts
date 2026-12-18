@@ -74,18 +74,29 @@ export function buildFurniture(): Record<string, ArtSheet> {
     r(x, WOOD_D, 164, 70, 10, 10);
   });
 
-  a.fireplace = sheet(192, 192, 4, (x, ox, f) => {
+  // fires: frames 0-3 burning, 4 burnt out (charred logs, ash, one dull ember), 5-7 catching (small -> full)
+  const fireSize = (f: number) => (f < 4 ? 1 : f === 4 ? 0 : [0.3, 0.55, 0.8][f - 5]);
+  const ash = (x: Ctx, cx: number, by: number, w: number) => {
+    ellipse(x, '#5a5450', cx, by + 2, w / 2, 5);
+    ellipse(x, '#7a726c', cx - 4, by, w / 3, 3);
+    disc(x, '#a8401c', cx + w * 0.15, by - 1, 3);
+  };
+
+  a.fireplace = sheet(192, 192, 8, (x, ox, f) => {
+    const k = fireSize(f);
     bricks(x, ox + 16, 0, 160, 192);
     bricks(x, ox + 4, 72, 184, 120);
     r(x, '#141014', ox + 52, 110, 88, 82); // firebox
     bands(x, ox + 58, 116, 76, 76, '#2a1812', '#4a2216', 4);
     bevel(x, ox, 60, 192, 16, WOOD_D, 3, 0.12); // mantel
     r(x, WOOD_L, ox, 60, 192, 3);
-    capsule(x, '#4e321e', ox + 66, 182, ox + 126, 178, 6);
-    capsule(x, '#6e4a2e', ox + 72, 174, ox + 122, 182, 6);
-    flame(x, ox + 82, 178, f, 1.25);
-    flame(x, ox + 110, 178, f + 2, 1.05);
-    r(x, '#ff7a22', ox + 66, 186, 60, 2);
+    capsule(x, k ? '#4e321e' : '#2a1e18', ox + 66, 182, ox + 126, 178, 6);
+    capsule(x, k ? '#6e4a2e' : '#3a2a20', ox + 72, 174, ox + 122, 182, 6);
+    if (k) {
+      flame(x, ox + 82, 178, f, 1.25 * k);
+      flame(x, ox + 110, 178, f + 2, 1.05 * k);
+      r(x, '#ff7a22', ox + 66, 186, 60, 2);
+    } else ash(x, ox + 96, 184, 56);
     // mantel decor: candle, clock, books
     r(x, '#f3e6c8', ox + 20, 40, 6, 20);
     flame(x, ox + 23, 40, f, 0.25);
@@ -155,11 +166,13 @@ export function buildFurniture(): Record<string, ArtSheet> {
     bevel(x, 40, 0, 8, 10, '#d0454c', 1);
   });
 
-  a.campfire = sheet(128, 64, 4, (x, ox, f) => {
+  a.campfire = sheet(128, 64, 8, (x, ox, f) => {
+    const k = fireSize(f);
     for (let i = 0; i < 6; i++) ellipse(x, STONE_B[i % 3], ox + 18 + i * 18, 58, 10, 6);
-    capsule(x, '#4e321e', ox + 30, 52, ox + 98, 44, 6);
-    capsule(x, '#6e4a2e', ox + 32, 44, ox + 96, 52, 6);
-    flame(x, ox + 64, 48, f, 1.1);
+    capsule(x, k ? '#4e321e' : '#2a1e18', ox + 30, 52, ox + 98, 44, 6);
+    capsule(x, k ? '#6e4a2e' : '#3a2a20', ox + 32, 44, ox + 96, 52, 6);
+    if (k) flame(x, ox + 64, 48, f, 1.1 * k);
+    else ash(x, ox + 64, 52, 40);
   });
 
   a.lamppost = single(64, 256, (x) => {
@@ -173,16 +186,14 @@ export function buildFurniture(): Record<string, ArtSheet> {
     r(x, '#24262c', 30, 16, 4, 28);
   });
 
-  a.rack = single(192, 96, (x) => {
-    wood(x, 0, 0, 192, 76, '#6e4a2c', 19, false, 7);
-    r(x, WOOD_D, 0, 0, 192, 4);
-    r(x, WOOD_D, 0, 72, 192, 4);
-    for (const px of [30, 94, 158]) {
-      r(x, '#c9a26b', px, 22, 6, 6);
-      r(x, '#c9a26b', px, 52, 6, 6);
-    }
-    poly(x, WOOD_D, [[8, 76], [20, 76], [14, 96]]);
-    poly(x, WOOD_D, [[172, 76], [184, 76], [178, 96]]);
+  // one block tall, so it fits on the wall between the bedroom window and the ceiling
+  a.rack = single(192, 64, (x) => {
+    wood(x, 0, 4, 192, 48, '#6e4a2c', 19, false, 7);
+    r(x, WOOD_D, 0, 4, 192, 4);
+    r(x, WOOD_D, 0, 48, 192, 4);
+    for (const px of [30, 94, 158]) r(x, '#c9a26b', px, 22, 6, 6);
+    poly(x, WOOD_D, [[8, 52], [20, 52], [14, 64]]);
+    poly(x, WOOD_D, [[172, 52], [184, 52], [178, 64]]);
   });
 
   a.workbench = single(128, 64, (x) => {
@@ -215,7 +226,8 @@ export function buildFurniture(): Record<string, ArtSheet> {
     flame(x, ox + 64, 124, f, 1);
   });
 
-  a.weather = sheet(64, 160, 4, (x, ox, f) => {
+  // frames: 0 clear, 1 rain, 2 storm, 3 snow, 4 windy
+  a.weather = sheet(64, 160, 5, (x, ox, f) => {
     wood(x, ox + 26, 70, 12, 90, WOOD_D, 12, true, 12);
     ellipse(x, WOOD_D, ox + 32, 156, 22, 4);
     bevel(x, ox + 6, 56, 52, 14, '#4a3324', 2);
@@ -224,7 +236,14 @@ export function buildFurniture(): Record<string, ArtSheet> {
     ellipse(x, '#1c2a40', ox + 32, 36, 23, 23);
     r(x, 'rgba(255,255,255,0.35)', ox + 16, 18, 4, 12);
     const cx = ox + 32, cy = 36;
-    if (f === 0) {
+    if (f === 4) {
+      // gusts: three curling streaks
+      for (const [y0, len] of [[-10, 26], [0, 34], [10, 22]]) {
+        capsule(x, '#dfe8f2', cx - 17, cy + y0, cx - 17 + len, cy + y0, 1.6);
+        disc(x, '#dfe8f2', cx - 17 + len, cy + y0 - 3, 3);
+        disc(x, '#1c2a40', cx - 17 + len, cy + y0 - 3, 1.4);
+      }
+    } else if (f === 0) {
       disc(x, '#ffd45c', cx, cy, 9);
       for (let i = 0; i < 8; i++) {
         const a = (i / 8) * Math.PI * 2;
@@ -376,6 +395,44 @@ export function buildFurniture(): Record<string, ArtSheet> {
     poly(x, GOLD, [[18, 64], [30, 64], [24, 86]]);
   });
 
+  // Viking-style house banner (original): crimson cloth, bone wolf-tooth bands, a black raven, ragged hem
+  a.vikingbanner = single(64, 192, (x) => {
+    const CLOTH = '#7a1f22', CLOTH_D = '#561418', BONE = '#e8dcc0', INK = '#16120f';
+    // cloth with three ragged tongues at the bottom
+    poly(x, CLOTH, [[6, 10], [58, 10], [58, 168], [50, 188], [42, 166], [32, 190], [22, 166], [14, 188], [6, 168]]);
+    r(x, CLOTH_D, 6, 10, 6, 158); // fold shadow
+    r(x, CLOTH_D, 52, 10, 2, 158);
+    // wolf-tooth bands top and bottom
+    // (big teeth: they must survive the 4x reduction to 16 art pixels per block)
+    for (const [y0, down] of [[16, true], [140, false]] as const) {
+      r(x, BONE, 6, down ? y0 : y0 + 14, 52, 4);
+      for (let i = 0; i < 4; i++) {
+        const tx = 6 + i * 13;
+        poly(x, BONE, down ? [[tx, y0], [tx + 13, y0], [tx + 6.5, y0 + 16]] : [[tx, y0 + 16], [tx + 13, y0 + 16], [tx + 6.5, y0]]);
+      }
+    }
+    // raven, wings spread, facing right
+    poly(x, INK, [[28, 86], [8, 66], [6, 76], [14, 90], [24, 102]]); // left wing
+    poly(x, INK, [[36, 86], [56, 66], [58, 76], [50, 90], [40, 102]]); // right wing
+    for (const wx of [10, 16, 48, 54]) r(x, CLOTH, wx, 80, 2, 8); // feather gaps
+    ellipse(x, INK, 32, 96, 7, 16);
+    disc(x, INK, 34, 74, 7);
+    poly(x, INK, [[39, 72], [48, 76], [39, 79]]); // beak
+    disc(x, BONE, 36, 73, 1.5); // eye
+    poly(x, INK, [[27, 108], [37, 108], [40, 126], [32, 118], [24, 126]]); // tail
+    r(x, INK, 28, 112, 2, 8);
+    r(x, INK, 35, 112, 2, 8);
+    // tassels on the tongue tips
+    for (const [tx, ty] of [[50, 188], [32, 190], [14, 188]]) r(x, BONE, tx - 1, ty - 2, 3, 4);
+    // carved crossbar with iron caps, hung from a rope
+    capsule(x, INK, 24, 0, 32, 6, 1.2);
+    capsule(x, INK, 40, 0, 32, 6, 1.2);
+    capsule(x, WOOD_D, 2, 9, 62, 9, 4);
+    r(x, WOOD, 8, 7, 48, 2);
+    disc(x, IRON, 3, 9, 4);
+    disc(x, IRON, 61, 9, 4);
+  });
+
   a.chest_wood = chestArt(false);
   a.chest_gold = chestArt(true);
 
@@ -402,54 +459,61 @@ export function buildFurniture(): Record<string, ArtSheet> {
     flame(x, ox + 32, 32, f, 0.75);
   });
 
-  // tree canopies: 0 = round oak, 1 = tall leafy crown, 2 = pine. Leaves are drawn as overlapping
-  // scalloped clumps (dark underside, lit top-left) so they read as foliage at 16px.
-  const canopy = (v: number) =>
-    single(256, 256, (x) => {
+  // tree canopies: 0 = round crown, 1 = taller crown (no pines). The trunk tiles run up into the crown,
+  // so the crown has no trunk of its own (one bark colour from root to leaves).
+  // drawn on the 256 grid, then scaled up onto a bigger canvas before the pixel reduction:
+  // three sizes per shape (288 / 352 / 416 = 1.125x / 1.375x / 1.625x) so the crowns vary
+  const canopy = (v: number, scale: number) =>
+    single(256 * scale, 256 * scale, (x) => {
+      x.scale(scale, scale);
       const pal = [
         ['#1c4a1e', '#2a6326', '#3b7f2e', '#57a03c', '#7cc256'],
         ['#1a4528', '#275c34', '#367a42', '#4f9a55', '#76bd6e'],
-        ['#13382a', '#1d4d36', '#286244', '#377a52', '#4f9466'],
       ][v];
-      if (v === 2) {
-        // pine: five stacked tiers, narrower towards the top, on a short dark core
-        r(x, '#4a3020', 122, 200, 12, 56);
-        for (let t = 0; t < 5; t++) {
-          const yb = 232 - t * 40, half = 100 - t * 18, top = yb - 64;
-          poly(x, pal[0], [[128 - half, yb], [128 + half, yb], [128, top]]);
-          poly(x, pal[2], [[128 - half + 10, yb - 8], [128 + half - 22, yb - 8], [128 - 4, top + 10]]);
-          poly(x, pal[3], [[128 - half + 18, yb - 12], [128 - 8, yb - 12], [128 - 6, top + 18]]);
-          for (let k = -half + 16; k < half - 8; k += 16) r(x, pal[1], 128 + k, yb - 6, 8, 6);
-        }
-        return;
+      // broadleaf crown (Terraria-like style, original drawing): one rounded leaf mass with a scalloped rim,
+      // lit from the top-left, shadowed underneath, covered in small leaf scales; a stub of trunk below.
+      // v 0 = round crown, v 1 = taller, lumpier crown
+      const cy = v === 0 ? 120 : 112, rx = v === 0 ? 96 : 84, ry = v === 0 ? 86 : 100;
+      const rim: [number, number, number][] = [];
+      for (let k = 0; k < 14; k++) {
+        const a = (k / 14) * Math.PI * 2 + v * 0.2;
+        rim.push([128 + Math.cos(a) * rx, cy + Math.sin(a) * ry, 26 + hash(k, v, 3) * 10]);
       }
-      const lumps: [number, number, number][] =
-        v === 0
-          ? [[128, 110, 76], [64, 150, 50], [192, 150, 50], [96, 186, 46], [160, 186, 46], [128, 70, 52]]
-          : [[128, 96, 54], [128, 150, 66], [86, 128, 42], [170, 128, 42], [104, 196, 40], [152, 196, 40], [128, 52, 40]];
-      const inside = (px: number, py: number, pad = 0) => lumps.some(([cx, cy, rad]) => Math.hypot(px - cx, py - cy) < rad - pad);
-      // silhouette with a darker underside
-      for (const [cx, cy, rad] of lumps) disc(x, pal[0], cx, cy, rad);
-      for (const [cx, cy, rad] of lumps) disc(x, pal[1], cx - 4, cy - 6, rad - 8);
-      // leaf clumps on a staggered grid: shadow, body, highlight
-      for (let gy = 20; gy < 240; gy += 24)
-        for (let gx = 16 + ((gy / 24) % 2) * 12; gx < 248; gx += 24) {
-          const jx = gx + (hash(gx, gy, v) - 0.5) * 8, jy = gy + (hash(gy, gx, v) - 0.5) * 8;
-          if (!inside(jx, jy, 14)) continue;
-          const lit = jy < 130 ? 1 : 0;
-          disc(x, pal[1], jx + 3, jy + 4, 13);
-          disc(x, pal[2 + lit], jx, jy, 11);
-          disc(x, pal[3 + lit], jx - 4, jy - 4, 5);
+      const inCrown = (px: number, py: number, pad = 0) =>
+        ((px - 128) / (rx - pad)) ** 2 + ((py - cy) / (ry - pad)) ** 2 < 1 || rim.some(([ax, ay, ar]) => Math.hypot(px - ax, py - ay) < ar - pad);
+      // silhouette (dark rim), then the body
+      for (const [ax, ay, ar] of rim) disc(x, pal[0], ax, ay, ar);
+      ellipse(x, pal[0], 128, cy, rx, ry);
+      for (const [ax, ay, ar] of rim) disc(x, pal[1], ax, ay, ar - 6);
+      ellipse(x, pal[1], 128, cy, rx - 6, ry - 6);
+      // light falls from the top-left: a lit body offset up-left, the shadowed underside stays darker
+      for (const [ax, ay, ar] of rim) if (ay < cy + ry * 0.4 && ax < 128 + rx * 0.6) disc(x, pal[2], ax - 4, ay - 5, ar - 12);
+      ellipse(x, pal[2], 122, cy - 8, rx - 20, ry - 22);
+      ellipse(x, pal[3], 108, cy - 26, rx * 0.5, ry * 0.42);
+      // leaf scales: little two-tone cups on a staggered grid, brighter towards the top-left
+      for (let gy = cy - ry; gy < cy + ry + 30; gy += 14)
+        for (let gx = 128 - rx - 30 + ((gy / 14) % 2) * 9; gx < 128 + rx + 30; gx += 18) {
+          const jx = gx + (hash(gx, gy, v) - 0.5) * 6, jy = gy + (hash(gy, gx, v) - 0.5) * 6;
+          if (!inCrown(jx, jy, 12)) continue;
+          const light = (jx - 128) / rx + (jy - cy) / ry; // -2 (top-left) .. 2 (bottom-right)
+          const body = light < -0.7 ? pal[4] : light < 0.1 ? pal[3] : light < 0.8 ? pal[2] : pal[1];
+          const under = light < -0.7 ? pal[3] : light < 0.1 ? pal[2] : pal[1];
+          disc(x, under, jx, jy + 3, 7);
+          disc(x, body, jx, jy, 6);
         }
-      // a few branches peeking out underneath
-      capsule(x, '#4a3020', 128, 250, 96, 200, 5);
-      capsule(x, '#4a3020', 128, 250, 166, 206, 5);
-      r(x, '#4a3020', 122, 210, 12, 46);
-      if (v === 0) for (let i = 0; i < 6; i++) disc(x, '#d84a3a', 70 + hash(i, 9, 9) * 116, 80 + hash(9, i, 9) * 90, 5); // apples
     });
-  a.canopy0 = canopy(0);
-  a.canopy1 = canopy(1);
-  a.canopy2 = canopy(2);
+  // a short side branch for the trunk (drawn leaving the trunk's right edge; flipped for the left) with a leaf tuft
+  a.treebranch = single(96, 64, (x) => {
+    capsule(x, '#3e2817', 0, 46, 40, 30, 7);
+    capsule(x, '#6e4a2e', 0, 44, 40, 28, 5);
+    capsule(x, '#9a6c46', 4, 40, 34, 27, 1.5);
+    for (const [cx, cy, rad] of [[56, 24, 20], [74, 30, 15], [44, 18, 13]] as const) disc(x, '#1c4a1e', cx, cy, rad);
+    for (const [cx, cy, rad] of [[54, 21, 15], [72, 27, 10], [43, 15, 9]] as const) disc(x, '#3b7f2e', cx, cy, rad);
+    disc(x, '#57a03c', 49, 15, 8);
+    disc(x, '#7cc256', 46, 12, 3);
+  });
+
+  for (let v = 0; v < 2; v++) [1.125, 1.375, 1.625].forEach((sc, size) => (a[`canopy${v}_${size}`] = canopy(v, sc)));
 
   a.plants = sheet(64, 64, 6, (x, ox, f) => {
     if (f <= 1) {

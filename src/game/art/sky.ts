@@ -65,6 +65,9 @@ export function buildSun(): ArtSheet {
 }
 
 /** Hills are drawn in daytime colours; night is a tint applied by the scene. */
+/** The body colour of each hill layer: the scene fills this in below the layer's image. */
+export const HILL_FILL = [0x7fa6c8, 0x4f8a6a, 0x2f6a3e];
+
 export function buildHills(layer: number): ArtSheet {
   const w = 1024, h = 480;
   const [c, x] = mk(w, h);
@@ -166,8 +169,22 @@ export function buildIcons(tileset: HTMLCanvasElement, sheets: Record<string, Ar
   });
   out.sun = fromSheet(sheets.sun);
   out.moon = fromSheet(sheets.moon);
-  for (let f = 0; f < 4; f++) out[`weather${f}`] = icon((x) => x.drawImage(sheets.weather.canvas, f * 64, 6, 64, 64, 0, 0, 64, 64), false);
-  out.sound_on = fromSheet(sheets.jukebox, 1);
-  out.sound_off = fromSheet(sheets.jukebox, 0);
+  for (let f = 0; f < 5; f++) out[`weather${f}`] = icon((x) => x.drawImage(sheets.weather.canvas, f * 64, 6, 64, 64, 0, 0, 64, 64), false);
+  // speaker (sound settings button): sound waves when on, a red cross when off
+  const speaker = (on: boolean) =>
+    icon((x) => {
+      r(x, '#c9a26b', 8, 24, 14, 16);
+      poly(x, '#e0b878', [[22, 24], [36, 10], [36, 54], [22, 40]]);
+      r(x, '#8f6340', 8, 36, 14, 4);
+      if (on)
+        for (const [rad, w] of [[12, 3], [22, 3]] as const)
+          for (let a = -0.9; a <= 0.9; a += 0.12) disc(x, '#f2e6c4', 36 + Math.cos(a) * rad, 32 + Math.sin(a) * rad, w);
+      else {
+        capsule(x, '#d84a3a', 44, 22, 58, 42, 3.5);
+        capsule(x, '#d84a3a', 58, 22, 44, 42, 3.5);
+      }
+    });
+  out.sound_on = speaker(true);
+  out.sound_off = speaker(false);
   return out;
 }
