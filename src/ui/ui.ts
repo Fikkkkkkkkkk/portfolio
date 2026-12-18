@@ -139,6 +139,7 @@ export function initUI(root: HTMLElement, icons: Record<string, string>) {
       closeModal();
       return;
     }
+    if ((e.target as HTMLElement).closest?.('input, textarea, select, [contenteditable]')) return; // typing in a form
     const n = Number(e.key);
     if (n >= 1 && n <= stations.length && !e.ctrlKey && !e.metaKey && !e.altKey) nav(stations[n - 1].id);
   });
@@ -489,6 +490,8 @@ export function initUI(root: HTMLElement, icons: Record<string, string>) {
     else if (modal === 'education') openModal(educationView(), icons.education);
     else if (modal === 'wardrobe') openWardrobe();
     else {
+      // already showing (e.g. opened by a click, then again when the walk arrives): keep what was typed
+      if (modalOpen && title.textContent === views[modal]().title) return;
       openModal(views[modal](), icons[modal]);
       if (modal === 'contact') wireContactForm();
       slots.forEach((b) => (b.dataset.active = String(b.dataset.station === modal)));
