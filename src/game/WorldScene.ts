@@ -350,7 +350,12 @@ export class WorldScene extends Phaser.Scene {
     this.keys = kb.addKeys({
       left: K.LEFT, right: K.RIGHT, up: K.UP, down: K.DOWN, a: K.A, d: K.D, w: K.W, s: K.S, space: K.SPACE, q: K.Q,
     }) as typeof this.keys;
-    this.keys.q.on('down', () => this.equip(null));
+    // Phaser cancels the browser default for these keys page-wide, which would stop W/A/S/D, Space and the
+    // arrows from typing in the mailbox form: hand the keyboard back while a text field has focus
+    const typing = () => !!(document.activeElement as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable]');
+    document.addEventListener('focusin', () => (kb.manager.preventDefault = !typing()));
+    document.addEventListener('focusout', () => (kb.manager.preventDefault = true));
+    this.keys.q.on('down', () => !typing() && this.equip(null));
     this.input.mouse?.disableContextMenu();
 
     this.input.on('pointerdown', (p: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]) => {
