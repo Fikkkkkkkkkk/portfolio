@@ -166,7 +166,7 @@ export interface StationDef {
 }
 
 /** Left edge of the first and last project chest in the basement (house-relative blocks). */
-const CHEST_X0 = 4.8, CHEST_X1 = 15.6;
+const CHEST_X0 = 4.7, CHEST_X1 = 16.1; // 8 chests: 1.5 wide, ~0.1 apart
 
 export const STATIONS: Record<StationId, StationDef> = {
   home: { id: 'home', x: HX0 + 18, floor: 0, label: 'Living room' },

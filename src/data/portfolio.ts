@@ -41,6 +41,21 @@ export interface Project {
 // TODO(Fikri): add repo/live links and screenshots where you have them.
 export const projects: Project[] = [
   {
+    id: 'pagekit',
+    title: 'PageKit',
+    period: 'Nov 2026 · In development',
+    summary: 'A free PDF toolkit for students: 28 tools, no account, no watermarks, and files never leave your own machine.',
+    details: [
+      'Merge, split, compress, convert to and from Word / PowerPoint / Excel / images, OCR, sign, protect and compare PDFs.',
+      'Edit PDF changes the real text and pictures on a page; Redact PDF removes hidden content instead of covering it.',
+      'Arabic is a first-class script (editing, watermarks, PDF to Word); OCR reads English, Malay and Arabic.',
+      'Batch converts up to 20 files into one ZIP, with honest, cancellable progress; dark mode, phone- and keyboard-friendly.',
+    ],
+    stack: ['React', 'TypeScript', 'Vite', 'PDF.js', 'Python', 'Flask', 'pypdf', 'Tesseract OCR'],
+    chest: 'gold',
+    repo: 'https://github.com/Fikkkkkkkkkk/pagekit-pdf-toolkit',
+  },
+  {
     id: 'financeflow',
     title: 'FinanceFlow',
     period: 'Apr – Jul 2026 · Final-year project',
