@@ -38,8 +38,40 @@ export interface Project {
   live?: string;
 }
 
-// TODO(Fikri): add repo/live links and screenshots where you have them.
+// Newest first; one basement chest each. Public repos only, except FinanceFlow (final-year project, no repo link).
 export const projects: Project[] = [
+  {
+    id: 'protopad',
+    title: 'ProtoPad',
+    period: 'Dec 2026',
+    summary: 'A circuit simulator in the browser: wire a board and parts on a canvas, write an Arduino sketch or Python, and watch it run — no hardware needed.',
+    details: [
+      "Compiled sketches run on an emulator of the board's real chip (Arduino Uno / Nano / Mega, Raspberry Pi Pico, ESP32), so libraries such as Servo and NeoPixel work as on real parts.",
+      'Python with gpiozero runs on a virtual Raspberry Pi 4 or Zero, right in the browser.',
+      'Drag parts, wire pin to pin or on a breadboard, set any resistor value, and get warned about wiring mistakes such as an LED without a resistor or a short.',
+      'Press buttons, turn knobs and move sensor sliders while it runs; a multimeter, serial monitor and live graph help find out why a circuit misbehaves.',
+      '60+ parts: LEDs and colour strips, displays, motors and drivers, sensors, keypads, a microSD card and more.',
+    ],
+    stack: ['TypeScript', 'React', 'Vite', 'CodeMirror', 'avr8js', 'rp2040js', 'Pyodide', 'Vitest', 'Playwright'],
+    chest: 'wood',
+    repo: 'https://github.com/Fikkkkkkkkkk/ProtoPad',
+  },
+  {
+    id: 'dailypan',
+    title: 'DailyPan',
+    period: 'Dec 2026',
+    summary: 'A recipe site for people just learning to cook: 100+ dishes from around the world with plain steps, per-step amounts and built-in timers.',
+    details: [
+      'Start with what you have: pick your ingredients and see the dishes you are closest to making.',
+      'Cook Mode shows one large step at a time with several timers running; tap words like "simmer" to see what they mean.',
+      'Filter by time, equipment and cuisine, leave out allergens, and see a halal guide and rough cost for each dish.',
+      'Scale servings in metric or US units, and build one shopping list from several recipes, sorted by aisle.',
+      'No account: saved recipes, notes and lists stay in your browser, with a backup to move devices.',
+    ],
+    stack: ['Astro', 'TypeScript', 'Tailwind CSS'],
+    chest: 'wood',
+    repo: 'https://github.com/Fikkkkkkkkkk/DailyPan',
+  },
   {
     id: 'pagekit',
     title: 'PageKit',
@@ -52,8 +84,24 @@ export const projects: Project[] = [
       'Batch converts up to 20 files into one ZIP, with honest, cancellable progress; dark mode, phone- and keyboard-friendly.',
     ],
     stack: ['React', 'TypeScript', 'Vite', 'PDF.js', 'Python', 'Flask', 'pypdf', 'Tesseract OCR'],
-    chest: 'gold',
+    chest: 'wood',
     repo: 'https://github.com/Fikkkkkkkkkk/pagekit-pdf-toolkit',
+  },
+  {
+    id: 'typopulse',
+    title: 'TypoPulse',
+    period: 'Jul – Dec 2026 · Completed',
+    summary: 'A typing test that finds the letters slowing you down, and builds practice around them.',
+    details: [
+      'Tracks every letter you type, works out which ones you miss or hesitate on, and picks practice words that use them.',
+      'Daily goal, streak, and a speed and accuracy chart for each letter, so you can see a weak key improve.',
+      'Results plotted second by second (speed, raw speed, accuracy, consistency), with replays, word history and personal bests.',
+      'Scores are checked on the server; hashed passwords, CSRF tokens, login limits and one-time reset links protect accounts.',
+      'Ten themes, 21 fonts and a command menu; works on phones and without an account. Tested with pytest and Node.',
+    ],
+    stack: ['Python', 'Flask', 'SQLAlchemy', 'Flask-Login', 'SQLite', 'JavaScript', 'Tailwind CSS', 'Chart.js', 'pytest'],
+    chest: 'wood',
+    repo: 'https://github.com/Fikkkkkkkkkk/TypoPulse',
   },
   {
     id: 'financeflow',
@@ -66,80 +114,6 @@ export const projects: Project[] = [
       'Python back end (Flask & FastAPI) on SQLite, styled with Tailwind CSS, deployed live on Render.',
     ],
     stack: ['Python', 'Flask', 'FastAPI', 'SQLite', 'Gemini API', 'Tailwind CSS', 'Render'],
-    chest: 'gold',
-  },
-  {
-    id: 'typopulse',
-    title: 'TypoPulse',
-    period: 'Jul – Aug 2026',
-    summary: 'A web-based typing speed test with live performance charts.',
-    details: [
-      'Client-side typing engine with a custom caret, line scrolling and per-character feedback.',
-      'Real-time WPM charting with Chart.js, plus a dashboard of personal bests and test history.',
-      'Flask app factory and blueprints, SQLAlchemy, Flask-Login sessions and hashed passwords.',
-    ],
-    stack: ['Python', 'Flask', 'SQLAlchemy', 'SQLite', 'Tailwind CSS', 'Chart.js', 'JavaScript'],
-    chest: 'gold',
-  },
-  {
-    id: 'flashcards',
-    title: 'Flashcard Self-Learning App',
-    period: 'Jun – Jul 2026',
-    summary: 'A cross-platform flashcard app (iOS, Android, web) with spaced repetition.',
-    details: [
-      'Spaced Repetition System (SRS) schedules reviews.',
-      'The Google Gemini API suggests concise answers while you write a card.',
-      'React Native with Expo Router and TypeScript, Context API state and theme presets.',
-    ],
-    stack: ['TypeScript', 'React Native', 'Expo', 'Gemini API'],
-    chest: 'wood',
-  },
-  {
-    id: 'fintracker',
-    title: 'Personal Finance Tracker (Android)',
-    period: 'Ongoing',
-    summary: 'A lightweight, offline-first Android app for tracking money — no cloud needed.',
-    details: [
-      'Local-first: all data stays on the phone in a Room (SQLite) database.',
-      'Jetpack Compose UI with dashboards, transaction lists and summaries.',
-    ],
-    stack: ['Kotlin', 'Jetpack Compose', 'Room', 'Android SDK'],
-    chest: 'wood',
-  },
-  {
-    id: 'nlp',
-    title: 'NLP Data Extraction Pipeline',
-    period: 'Feb – Mar 2026',
-    summary: 'An automated pipeline that cleans unstructured text and scores its sentiment.',
-    details: [
-      'Preprocessing, VADER polarity scoring and feature engineering in Python.',
-      'Turns raw text records into structured metrics.',
-    ],
-    stack: ['Python', 'Pandas', 'VADER'],
-    chest: 'wood',
-  },
-  {
-    id: 'carpool',
-    title: 'Carpool Matching Web App',
-    period: 'Jul – Aug 2025',
-    summary: 'A platform matching drivers and passengers, with bookings and ratings.',
-    details: [
-      'Role-based ride posting, booking management and post-ride ratings.',
-      'Authentication, profiles with avatar uploads, CSRF protection and an admin dashboard.',
-    ],
-    stack: ['PHP', 'MySQL', 'Bootstrap', 'JavaScript'],
-    chest: 'wood',
-  },
-  {
-    id: 'pebs',
-    title: 'PEBS Management System',
-    period: 'May – Jul 2025',
-    summary: 'Front-end interfaces and admin workflows for a Laravel management platform.',
-    details: [
-      'Responsive layouts and administrative workflow design.',
-      'Wired the front end to Laravel back-end logic, with form validation.',
-    ],
-    stack: ['PHP', 'Laravel 10', 'MySQL', 'Bootstrap', 'JavaScript'],
     chest: 'wood',
   },
 ];

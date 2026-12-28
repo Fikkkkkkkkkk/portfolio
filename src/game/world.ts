@@ -533,10 +533,12 @@ export class World {
     add({ key: 'anvil', x: X(23.6), y: on(b, 1), w: 1.5, h: 1 }); // decoration
     // furnace: same chimney column as the fireplace above (X21-22)
     add({ key: 'furnace', x: X(21), y: on(b, 2), w: 2, h: 2, light: { r: 6, strength: 0.9, color: 0xff6a1a, dx: 1, dy: 1.4 } });
-    // one chest per project, spread between the barrel (ends ~X4.6) and the workbench (X17.8)
+    // one chest per project, centred between the barrel (ends ~X4.6) and the workbench (X17.8);
+    // a few chests stand 2.2 blocks apart, many squeeze closer
     const step = Math.min(2.2, (CHEST_X1 - CHEST_X0) / Math.max(1, projects.length - 1));
+    const first = (CHEST_X0 + CHEST_X1) / 2 - ((projects.length - 1) * step) / 2;
     projects.forEach((p, i) => {
-      add({ key: `chest_${p.chest}`, x: X(CHEST_X0 + i * step), y: on(b, 1.25), w: 1.5, h: 1.25, interact: { kind: 'chest', projectId: p.id, label: '' }, station: 'projects', primary: i === Math.floor(projects.length / 2) });
+      add({ key: `chest_${p.chest}`, x: X(first + i * step), y: on(b, 1.25), w: 1.5, h: 1.25, interact: { kind: 'chest', projectId: p.id, label: '' }, station: 'projects', primary: i === Math.floor(projects.length / 2) });
     });
     // cobwebs only in the two ceiling corners, where walls meet the ceiling (none in mid-air)
     add({ key: 'cobweb', x: X(1), y: F0 + 1, w: 2, h: 2, depth: 1 });
